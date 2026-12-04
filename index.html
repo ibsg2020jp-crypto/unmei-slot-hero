@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>運命スロット英雄伝</title>
+  <style>
+    @font-face {
+      font-family: 'LilitaOne';
+      src: url('assets/fonts/LilitaOne-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'VarelaRound';
+      src: url('assets/fonts/VarelaRound-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --font-display: 'LilitaOne', 'Hiragino Maru Gothic ProN', 'Yu Gothic UI', 'IPAPGothic', 'Noto Sans JP', sans-serif;
+      --font-body: 'VarelaRound', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', 'IPAPGothic', sans-serif;
+      --wood-dark: #4b2b14;
+      --wood-mid: #7d4822;
+      --parchment: #fff8e7;
+      --parchment-2: #ffecc4;
+      --gold: #ffbe26;
+      --gold-dark: #d98200;
+      --coral: #ff5964;
+      --sky-blue: #2aa9ff;
+      --emerald: #2ec46b;
+      --violet: #8b5cf6;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #48b8f8;
+      font-family: var(--font-body);
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+
+    #game-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    #game-container canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Overlay UI root */
+    #ui-root {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+      touch-action: none;
+    }
+
+    .interactive, button, input, .modal-scroll {
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+
+    /* Storybook Panels */
+    .story-panel {
+      background: linear-gradient(180deg, var(--parchment) 0%, var(--parchment-2) 100%);
+      border: 4px solid var(--wood-dark);
+      border-radius: 20px;
+      box-shadow: 0 6px 0 var(--wood-dark), 0 12px 24px rgba(34, 18, 5, 0.35);
+      color: var(--wood-dark);
+    }
+
+    .story-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: linear-gradient(180deg, #ffe066 0%, #ffb703 100%);
+      border: 3px solid var(--wood-dark);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-weight: 800;
+      color: var(--wood-dark);
+      box-shadow: 0 3px 0 var(--wood-dark);
+    }
+
+    .btn-game {
+      font-family: var(--font-body);
+      font-weight: 800;
+      border: 3px solid var(--wood-dark);
+      border-radius: 14px;
+      padding: 10px 18px;
+      cursor: pointer;
+      color: #fff;
+      text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+      box-shadow: 0 5px 0 var(--wood-dark);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 16px;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    .btn-game:hover:not(:disabled) {
+      filter: brightness(1.06);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 0 var(--wood-dark);
+    }
+
+    .btn-game:active:not(:disabled) {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 var(--wood-dark);
+    }
+
+    .btn-game:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #ff7a3d 0%, #ef4723 100%);
+    }
+
+    .btn-gold {
+      background: linear-gradient(180deg, #ffd84d 0%, #f59e0b 100%);
+      color: var(--wood-dark);
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+    }
+
+    .btn-green {
+      background: linear-gradient(180deg, #42d97c 0%, #1ea653 100%);
+    }
+
+    .btn-blue {
+      background: linear-gradient(180deg, #4cb8ff 0%, #1c88e5 100%);
+    }
+
+    .btn-purple {
+      background: linear-gradient(180deg, #a78bfa 0%, #7c3aed 100%);
+    }
+
+    .btn-slate {
+      background: linear-gradient(180deg, #94a3b8 0%, #64748b 100%);
+    }
+
+    .btn-sm {
+      padding: 7px 12px;
+      font-size: 14px;
+      border-radius: 11px;
+      box-shadow: 0 3px 0 var(--wood-dark);
+    }
+
+    /* Slot Machine Frame */
+    .slot-cabinet {
+      background: linear-gradient(180deg, #ff5964 0%, #d62839 100%);
+      border: 4px solid var(--wood-dark);
+      border-radius: 22px;
+      padding: 12px 14px 14px;
+      box-shadow: 0 7px 0 var(--wood-dark), 0 14px 28px rgba(0, 0, 0, 0.35);
+      position: relative;
+    }
+
+    .slot-reels-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      background: #2c1810;
+      padding: 10px;
+      border-radius: 14px;
+      border: 3px solid #ffd166;
+      box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.55);
+    }
+
+    .slot-reel {
+      background: linear-gradient(180deg, #fffdf6 0%, #f6ebd2 100%);
+      border: 3px solid var(--wood-dark);
+      border-radius: 12px;
+      height: 82px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+      transition: transform 0.14s ease, box-shadow 0.2s ease;
+    }
+
+    .slot-reel.spinning {
+      animation: reelPulse 0.14s infinite alternate;
+      background: linear-gradient(180deg, #fff6cf 0%, #ffe38e 100%);
+    }
+
+    .slot-reel.jackpot-glow {
+      box-shadow: 0 0 16px #ffd84d, inset 0 0 12px rgba(255, 215, 0, 0.6);
+      border-color: #f59e0b;
+    }
+
+    @keyframes reelPulse {
+      from { transform: translateY(-2px) scale(0.98); }
+      to { transform: translateY(2px) scale(1.02); }
+    }
+
+    .reel-icon {
+      font-size: 32px;
+      line-height: 1;
+    }
+
+    .reel-label {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--wood-dark);
+      margin-top: 3px;
+    }
+
+    /* Stat Bars */
+    .stat-row {
+      display: grid;
+      grid-template-columns: 74px 1fr 44px;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .stat-track {
+      height: 14px;
+      background: #e5d5b5;
+      border: 2px solid var(--wood-dark);
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .stat-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ability-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      border: 2px solid var(--wood-dark);
+      background: linear-gradient(180deg, #fff3b0 0%, #ffd166 100%);
+      color: var(--wood-dark);
+      box-shadow: 0 2px 0 var(--wood-dark);
+    }
+
+    .hero-name-input {
+      font-family: var(--font-body);
+      font-size: 16px; /* >=16px prevents iOS auto-zoom */
+      font-weight: 800;
+      padding: 8px 12px;
+      border: 3px solid var(--wood-dark);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--wood-dark);
+      width: 100%;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    /* Scrollable modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(24, 15, 6, 0.58);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      pointer-events: auto;
+      z-index: 40;
+    }
+
+    .modal-card {
+      width: min(640px, 100%);
+      max-height: 88dvh;
+      display: flex;
+      flex-direction: column;
+      padding: 18px;
+      gap: 12px;
+    }
+
+    .modal-scroll {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+      touch-action: pan-y;
+    }
+
+    /* Responsive tweaks for narrower screens & phones */
+    @media (max-width: 720px) {
+      .raising-grid {
+        grid-template-columns: 1fr !important;
+      }
+      .slot-reel {
+        height: 62px;
+      }
+      .reel-icon {
+        font-size: 24px;
+      }
+    }
+
+    @media (max-height: 480px) {
+      .raising-grid {
+        grid-template-columns: 1fr 1fr !important;
+        gap: 8px !important;
+      }
+      .slot-cabinet {
+        padding: 8px 10px 10px;
+      }
+      .slot-reel {
+        height: 54px;
+      }
+      .reel-icon {
+        font-size: 22px;
+      }
+      .stat-row {
+        font-size: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+  <div id="ui-root"></div>
+  <script src="vendor/phaser.min.js"></script>
+  <script src="dist/bundle.js"></script>
+</body>
+</html>
