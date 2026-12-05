@@ -353,6 +353,13 @@
       transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
+    /* Combat HUD bars (round 7): the number and the bar must agree
+       in the same frame — the width transition made the bar trail
+       the number after every hit. */
+    .stat-fill.instant {
+      transition: none;
+    }
+
     .ability-chip {
       display: inline-flex;
       align-items: center;
