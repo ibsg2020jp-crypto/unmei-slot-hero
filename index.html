@@ -254,6 +254,45 @@
       transform: scale(1.05);
     }
 
+    /* Decline tiles before the spin: blank, greyed, waiting. */
+    .slot-cell.cell-decline-wait {
+      opacity: 0.55;
+      filter: grayscale(0.7);
+    }
+
+    .slot-cell.cell-decline-wait .cell-value {
+      color: #9aa3b8;
+    }
+
+    /* Spin skip hint (round 6): a real pill, not 11px fine print —
+       the small text version was effectively invisible in play. */
+    .skip-hint {
+      display: block;
+      width: fit-content;
+      margin: -2px auto 8px;
+      padding: 5px 16px;
+      border-radius: 999px;
+      background: rgba(20, 12, 4, 0.72);
+      border: 2px solid #ffd166;
+      color: #ffe9c9;
+      font-size: 13.5px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      animation: skipHintPulse 0.55s ease-in-out infinite alternate;
+      pointer-events: none;
+    }
+
+    .skip-hint-decline {
+      border-color: #a5b4fc;
+      color: #e8ecf7;
+      background: rgba(10, 12, 30, 0.75);
+    }
+
+    @keyframes skipHintPulse {
+      from { transform: scale(1); opacity: 0.85; }
+      to { transform: scale(1.07); opacity: 1; }
+    }
+
     /* Decline slot cabinet: same machine, night palette. */
     .decline-cabinet {
       background: linear-gradient(180deg, #4c5a8a 0%, #2b3355 100%);
