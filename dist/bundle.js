@@ -396,6 +396,14 @@
   async function saveAudioSettings(s) {
     await storageSet(AUDIO_KEY, { bgmOn: !!s.bgmOn, sfxOn: !!s.sfxOn });
   }
+  var DISPLAY_KEY = "display_settings_v1";
+  async function loadDisplaySettings() {
+    const v = await storageGet(DISPLAY_KEY, {});
+    return { cutinOn: typeof v?.cutinOn === "boolean" ? v.cutinOn : true };
+  }
+  async function saveDisplaySettings(s) {
+    await storageSet(DISPLAY_KEY, { cutinOn: !!s.cutinOn });
+  }
   function setTouchControls(controls) {
     try {
       window.pillowfort?.gamepad?.setControls(controls);
@@ -476,30 +484,31 @@
       }
     };
   }
+  var SKY_PARALLAX = 0.12;
+  var HILLS_PARALLAX = 0.22;
   function createMeadowBackdrop(scene) {
-    const sky = scene.add.tileSprite(0, 0, 1280, 720, "sky_meadow").setOrigin(0, 0).setScrollFactor(0).setDepth(-30);
-    const hills = scene.add.tileSprite(0, 0, 1280, 720, "hills_mid").setOrigin(0, 0).setScrollFactor(0).setDepth(-20);
-    const resize = (w, h) => {
-      const skyScale = Math.max(h / 1024, 0.5);
-      sky.setPosition(0, 0);
-      sky.setSize(w, h);
+    for (const key of ["sky_meadow", "hills_mid"]) {
+      scene.textures.get(key).setWrap(phaser_shim_default.Textures.WrapMode.REPEAT, phaser_shim_default.Textures.WrapMode.CLAMP_TO_EDGE);
+    }
+    const sky = scene.add.tileSprite(0, 0, 1280, 720, "sky_meadow").setOrigin(0, 0).setDepth(-30);
+    const hills = scene.add.tileSprite(0, 0, 1280, 720, "hills_mid").setOrigin(0, 0).setDepth(-20);
+    const frame = (viewX, viewY, viewW, viewH, autoTimeSec = 0) => {
+      const skyScale = Math.max(viewH / 1024, 0.5);
+      sky.setPosition(viewX, viewY);
+      sky.setSize(viewW, viewH);
       sky.setTileScale(skyScale, skyScale);
-      const hillsScale = Math.max(h * 0.65 / 1024, 0.42);
+      sky.tilePositionX = (viewX * SKY_PARALLAX + autoTimeSec * 14) / skyScale;
+      sky.tilePositionY = 0;
+      const hillsScale = Math.max(viewH * 0.65 / 1024, 0.42);
       const hillsH = 1024 * hillsScale;
-      hills.setPosition(0, h - hillsH + 10);
-      hills.setSize(w, hillsH);
+      hills.setPosition(viewX, viewY + viewH - hillsH + hillsH * 0.02);
+      hills.setSize(viewW, hillsH);
       hills.setTileScale(hillsScale, hillsScale);
+      hills.tilePositionX = (viewX * HILLS_PARALLAX + autoTimeSec * 20) / hillsScale;
+      hills.tilePositionY = 0;
     };
-    resize(scene.scale.width, scene.scale.height);
-    return {
-      sky,
-      hills,
-      resize,
-      scroll(camX, autoTimeSec = 0) {
-        sky.tilePositionX = (camX * 0.12 + autoTimeSec * 14) / sky.tileScaleX;
-        hills.tilePositionX = (camX * 0.36 + autoTimeSec * 28) / hills.tileScaleX;
-      }
-    };
+    frame(0, 0, scene.scale.width, scene.scale.height);
+    return { sky, hills, frame };
   }
   var confettiPools = /* @__PURE__ */ new WeakMap();
   var CONFETTI_CAP = 64;
@@ -795,7 +804,7 @@
     constructor() {
       super("RaisingScene");
       this.elapsedSec = 0;
-      this.currentAge = 1;
+      this.currentAge = 9;
     }
     setTickCallback(cb) {
       this.onTickCallback = cb;
@@ -827,7 +836,6 @@
     layoutScene() {
       const w = this.scale.width;
       const h = this.scale.height;
-      this.backdrop.resize(w, h);
       const floorY = h - 72;
       this.groundDirt.setPosition(0, floorY);
       this.groundDirt.setSize(w, 80);
@@ -887,7 +895,8 @@
     update(_time, delta) {
       const dt = delta / 1e3;
       this.elapsedSec += dt;
-      this.backdrop.scroll(0, this.elapsedSec);
+      const cam = this.cameras.main;
+      this.backdrop.frame(cam.scrollX, cam.scrollY, this.scale.width, this.scale.height, this.elapsedSec);
       this.groundDirt.tilePositionX += dt * 45;
       this.groundGrass.tilePositionX += dt * 45;
       if (this.onTickCallback) {
@@ -998,9 +1007,10 @@
     "\u661F\u306E\u5B50",
     "\u8987\u8005"
   ];
-  var AGE_LADDER = [20, 30, 40, 50, 60, 70, 80, 90, 100];
+  var AGE_LADDER = [17, 27, 37, 47, 57, 67, 77, 87, 100];
   var MAX_STAGE = AGE_LADDER.length;
-  var PEAK_AGE = 20;
+  var PEAK_AGE = 17;
+  var START_AGE = 9;
   function agingMultiplier(age) {
     if (age <= 20) return { stats: 1, luck: 1 };
     if (age <= 30) return { stats: 0.97, luck: 0.99 };
@@ -1012,20 +1022,17 @@
     if (age <= 90) return { stats: 0.38, luck: 0.85 };
     return { stats: 0.24, luck: 0.82 };
   }
-  function ageAfterClears(clears) {
-    return AGE_LADDER[Math.min(Math.max(clears, 0), AGE_LADDER.length - 1)];
-  }
   function stageMonsterScale(stageIndex) {
     const s = Math.max(1, stageIndex) - 1;
-    return { hp: 1 + 0.18 * s, speed: 1 + 0.05 * s };
+    return { hp: 1 + 0.18 * s, speed: Math.pow(1.045, s) };
   }
   var DIFFICULTY_SETTINGS = {
-    1: { level: 1, jackpotP: 0.08, luckyP: 0.26, deltaMul: 1.1, monsterHpMul: 0.68, monsterDmgMul: 0.85 },
-    2: { level: 2, jackpotP: 0.075, luckyP: 0.25, deltaMul: 1.06, monsterHpMul: 0.7, monsterDmgMul: 0.92 },
-    3: { level: 3, jackpotP: 0.07, luckyP: 0.24, deltaMul: 1.02, monsterHpMul: 0.72, monsterDmgMul: 1 },
-    4: { level: 4, jackpotP: 0.065, luckyP: 0.23, deltaMul: 0.99, monsterHpMul: 0.745, monsterDmgMul: 1.08 },
-    5: { level: 5, jackpotP: 0.06, luckyP: 0.22, deltaMul: 0.96, monsterHpMul: 0.78, monsterDmgMul: 1.18 },
-    6: { level: 6, jackpotP: 0.055, luckyP: 0.21, deltaMul: 0.93, monsterHpMul: 0.83, monsterDmgMul: 1.38 }
+    1: { level: 1, jackpotP: 0.16, luckyP: 0.42, deltaMul: 1.22, monsterHpMul: 0.62, monsterDmgMul: 0.8 },
+    2: { level: 2, jackpotP: 0.12, luckyP: 0.36, deltaMul: 1.13, monsterHpMul: 0.74, monsterDmgMul: 0.9 },
+    3: { level: 3, jackpotP: 0.09, luckyP: 0.3, deltaMul: 1.05, monsterHpMul: 0.86, monsterDmgMul: 1 },
+    4: { level: 4, jackpotP: 0.065, luckyP: 0.24, deltaMul: 0.98, monsterHpMul: 0.97, monsterDmgMul: 1.1 },
+    5: { level: 5, jackpotP: 0.045, luckyP: 0.18, deltaMul: 0.91, monsterHpMul: 1.08, monsterDmgMul: 1.22 },
+    6: { level: 6, jackpotP: 0.03, luckyP: 0.13, deltaMul: 0.85, monsterHpMul: 1.18, monsterDmgMul: 1.36 }
   };
   var DEFAULT_DIFFICULTY = 3;
   function rollRandomDifficulty(rng = Math.random) {
@@ -1043,7 +1050,7 @@
   function heroHitDamage(atk) {
     return 14 + atk * 1.2;
   }
-  var BOSS_BASE_HP = 2900;
+  var BOSS_BASE_HP = 2400;
   var LINE_DAMAGE_FACTOR = 1.25;
   var BOSS_TAKEN_DAMAGE = 34;
   var BOSS_CONTACT_DAMAGE = 32;
@@ -1066,8 +1073,17 @@
     const s = Math.min(MAX_STAGE, Math.max(1, Math.floor(stageIndex) || 1));
     return BOSS_ROSTER[s - 1];
   }
+  var BOSS_HP_EXP_BASE = 1.23;
+  var BOSS_DMG_EXP_BASE = 1.085;
+  function bossStageFactors(stageIndex) {
+    const s = Math.max(1, stageIndex) - 1;
+    return { hp: Math.pow(BOSS_HP_EXP_BASE, s), dmg: Math.pow(BOSS_DMG_EXP_BASE, s) };
+  }
   function bossStageScale(stageIndex) {
-    return 1 + 0.05 * (Math.max(1, stageIndex) - 1);
+    return bossStageFactors(stageIndex).hp;
+  }
+  function bossStageDmgScale(stageIndex) {
+    return bossStageFactors(stageIndex).dmg;
   }
   function bossMaxHp(stageIndex, difficulty) {
     const boss = bossForStage(stageIndex);
@@ -1262,9 +1278,39 @@
   function bossArchetype(stageIndex) {
     return BOSS_ARCHETYPES[bossForStage(stageIndex).archetype];
   }
+  var BOSS_DAMAGE_PROFILES = {
+    // Thick hide: bolts and waves glance off; you must commit to melee
+    // against the heaviest single hits in the game.
+    power: { melee: 1.05, projectile: 0.7, jump: 1, dash: 0.9, charged: 1.15, wave: 0.8 },
+    // Shoot her down: projectiles and jump attacks bite; grounded
+    // melee mostly swings at air she has already left.
+    aerial: { melee: 0.85, projectile: 1.3, jump: 1.3, dash: 1, charged: 1, wave: 1.1 },
+    // The stance eats committed physical moves; the answer is to shoot
+    // it or bait it — charging straight in is the worst option.
+    counter: { melee: 1, projectile: 1.3, jump: 0.9, dash: 0.9, charged: 0.8, wave: 1.2 },
+    // Even profile: this boss's identity is its tempo and the
+    // charge/recovery armour cycle the scene applies.
+    rush: { melee: 1, projectile: 1, jump: 1, dash: 1, charged: 1.1, wave: 1 },
+    // The barrier stops bolts and waves; if you fight through the
+    // barrage and get in, melee tears her up.
+    zoning: { melee: 1.25, projectile: 0.6, jump: 1.1, dash: 1.15, charged: 1.1, wave: 0.7 },
+    // Even profile: its identity is the field — and the exposed cast.
+    summoner: { melee: 1, projectile: 1, jump: 1, dash: 1, charged: 1.05, wave: 1 },
+    // Built for the execute: as it rages (scene: phase 3 hardens it),
+    // the charged blow is the way to finish it.
+    berserker: { melee: 1, projectile: 1, jump: 1, dash: 1, charged: 1.2, wave: 1 },
+    // Even profile: its identity is the warp — exposed as it appears.
+    trickster: { melee: 1, projectile: 1.05, jump: 1, dash: 1, charged: 1.05, wave: 1.05 },
+    // The final exam mixes the counter and trickster lessons: physical
+    // commitment is answered, range and waves are the safer pressure.
+    final: { melee: 1, projectile: 1.15, jump: 1, dash: 1, charged: 0.9, wave: 1.1 }
+  };
+  function bossDamageProfile(stageIndex) {
+    return BOSS_DAMAGE_PROFILES[bossArchetype(stageIndex).id];
+  }
   function bossCooldownMul(stageIndex, phase) {
     const arch = bossArchetype(stageIndex);
-    let mul = arch.cooldownMul;
+    let mul = arch.cooldownMul * Math.pow(0.97, Math.max(1, stageIndex) - 1);
     if (arch.id === "berserker") mul *= phase === 3 ? 0.5 : phase === 2 ? 0.72 : 1;
     else if (phase === 3) mul *= 0.85;
     return mul;
@@ -1367,7 +1413,7 @@
     const pool = 60 + stats.hp * 1.6 + ARENA_BOOSTER_HEAL;
     const dmg = Math.max(
       4,
-      Math.round(BOSS_TAKEN_DAMAGE * def.monsterDmgMul * (1 - heroMitigation(stats)))
+      Math.round(BOSS_TAKEN_DAMAGE * bossStageDmgScale(stageIndex) * def.monsterDmgMul * (1 - heroMitigation(stats)))
     );
     return pool >= expectedBossHits(stageIndex) * dmg;
   }
@@ -1687,7 +1733,7 @@
     return {
       id: `hero_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       name: generateHeroName(),
-      age: 1,
+      age: START_AGE,
       stats: {
         hp: 30,
         atk: 8,
@@ -1706,11 +1752,11 @@
   }
   function computeHeroGrade(stats, abilities) {
     const total = stats.hp * 0.55 + stats.atk * 2 + stats.def * 1.7 + stats.spd * 1.8 + stats.jmp * 1.8 + stats.luck * 1.5 + abilities.length * 32;
-    if (total >= 470) return "SSR";
-    if (total >= 415) return "SS";
-    if (total >= 360) return "S";
-    if (total >= 300) return "A";
-    if (total >= 240) return "B";
+    if (total >= 1e3) return "SSR";
+    if (total >= 890) return "SS";
+    if (total >= 780) return "S";
+    if (total >= 660) return "A";
+    if (total >= 545) return "B";
     return "C";
   }
   function pickRandom(arr) {
@@ -1721,34 +1767,34 @@
   }
   var GROWTH_RANGES = {
     normal: {
-      hp: [2, 5],
-      atk: [0, 2],
-      def: [0, 2],
-      spd: [0, 2],
-      jmp: [0, 2],
-      luck: [0, 1]
+      hp: [5, 14],
+      atk: [0, 6],
+      def: [0, 6],
+      spd: [0, 6],
+      jmp: [0, 6],
+      luck: [0, 3]
     },
     lucky: {
-      hp: [5, 9],
-      atk: [1, 3],
-      def: [1, 3],
-      spd: [1, 3],
-      jmp: [1, 3],
-      luck: [1, 2]
+      hp: [16, 32],
+      atk: [3, 11],
+      def: [3, 11],
+      spd: [3, 11],
+      jmp: [3, 11],
+      luck: [3, 6]
     },
     jackpot: {
-      hp: [9, 15],
-      atk: [3, 5],
-      def: [3, 5],
-      spd: [3, 5],
-      jmp: [3, 5],
-      luck: [2, 4]
+      hp: [40, 68],
+      atk: [14, 26],
+      def: [14, 26],
+      spd: [14, 26],
+      jmp: [14, 26],
+      luck: [8, 18]
     }
   };
   var FOCUS_BONUS = {
-    normal: { hp: 3, atk: 2, def: 2, spd: 2, jmp: 2, luck: 1 },
-    lucky: { hp: 6, atk: 3, def: 3, spd: 3, jmp: 3, luck: 2 },
-    jackpot: { hp: 4, atk: 2, def: 2, spd: 2, jmp: 2, luck: 2 }
+    normal: { hp: 11, atk: 6, def: 6, spd: 6, jmp: 6, luck: 3 },
+    lucky: { hp: 19, atk: 9, def: 9, spd: 9, jmp: 9, luck: 6 },
+    jackpot: { hp: 14, atk: 8, def: 8, spd: 8, jmp: 8, luck: 6 }
   };
   function rollOneYear(hero, difficulty = DEFAULT_DIFFICULTY, rng = Math.random) {
     const def = difficultyDef(difficulty);
@@ -2060,12 +2106,22 @@
       this.arcPool = [];
       this.streakPool = [];
       this.ghostPool = [];
+      // Cut-in banner (round 8): ONE pre-created container reused for
+      // every special move — portrait + move name sweeping in for ~0.8s.
+      // Created once per battle in create(), never per use (the same
+      // crash-avoidance rule as the pools above).
+      this.cutinOn = true;
+      this.lastCutinAt = -99;
+      this.cutinBox = null;
+      this.cutinPortrait = null;
+      this.cutinCharText = null;
+      this.cutinMoveText = null;
     }
     init(data) {
       const fallbackHero = {
         id: "default_hero",
         name: "\u898B\u7FD2\u3044\u52C7\u8005",
-        age: 20,
+        age: 17,
         stats: { hp: 80, atk: 24, def: 18, spd: 22, jmp: 22, luck: 16 },
         abilities: [],
         grade: "B",
@@ -2090,6 +2146,9 @@
         }
       };
       this.stageIndex = Math.max(1, Math.min(9, data?.stageIndex ?? 1));
+      this.cutinOn = data?.cutin !== false;
+      this.lastCutinAt = -99;
+      this.cutinBox = null;
       this.trainExternalDrive = data?.train === true;
       this.trainForcedAction = null;
       this.aiStats = {
@@ -2201,6 +2260,7 @@
       this.setupInputs();
       this.setupCollisions();
       this.setupCamera();
+      this.buildCutin();
       this.callbacks.onHudUpdate({ ...this.runtime }, this.hero);
       this.resizeHandler = () => this.updateCameraZoom();
       this.scale.on("resize", this.resizeHandler);
@@ -2319,7 +2379,8 @@
         chargeDir: 1,
         lastWarpAt: -99,
         stanceStartedAt: -99,
-        lastSummonAt: -99
+        lastSummonAt: -99,
+        exposedUntil: -99
       };
       this.bossSprite = sprite;
       spawnConfettiBurst(this, x, y - centerOffY, 10, 20, 1);
@@ -2457,9 +2518,9 @@
       this.updateCameraFraming(1);
     }
     updateCameraZoom() {
-      const w = this.scale.width;
-      const h = this.scale.height;
-      this.backdrop.resize(w, h);
+      if (this.player && this.backdrop) {
+        this.updateCameraFraming(0);
+      }
     }
     // Keep hero AND boss in frame: zoom out as they separate (toward
     // the whole 1760px arena) and centre on their midpoint. The zoom
@@ -2488,6 +2549,12 @@
       this.camCenterSm.x += (cx - this.camCenterSm.x) * k;
       this.camCenterSm.y += (cy - this.camCenterSm.y) * k;
       cam.centerOn(this.camCenterSm.x, this.camCenterSm.y);
+      this.backdrop.frame(
+        this.camCenterSm.x - viewW / 2,
+        this.camCenterSm.y - viewH / 2,
+        viewW,
+        viewH
+      );
     }
     // Clamp a world x into the current camera view (with a margin), so
     // popups tied to a combatant stay readable even at the arena edge.
@@ -2533,10 +2600,38 @@
       const crit = Math.random() < critRate;
       return { dmg: Math.round(crit ? base * 1.95 : base), crit };
     }
+    /** How much of a hero hit actually bites on THIS boss, right now
+     *  (round 8): the boss's per-archetype damage profile (which move
+     *  types it resists / is weak to) times its current state — a
+     *  counter stance guards physical moves but eats projectiles, a
+     *  charging rush boss is armoured while its recovery is exposed, a
+     *  summoner is exposed while casting, a trickster as it warps in,
+     *  a raging berserker hardens. This is what makes each boss's
+     *  手応え mechanically different, not just visually. */
+    bossIncomingFactor(move) {
+      const boss = this.boss;
+      if (!boss) return 1;
+      const p = bossDamageProfile(this.stageIndex);
+      let f = move === "stomp" ? p.jump : move === "melee1" || move === "melee2" || move === "melee3" ? p.melee : move === "jumpAttack" ? p.jump : move === "dashAttack" ? p.dash : p[move];
+      const arch = bossArchetype(this.stageIndex);
+      if (boss.state === "counterStance") {
+        f *= move === "projectile" || move === "wave" ? 1.1 : 0.55;
+      } else if (boss.state === "chargeTele") {
+        f *= 0.85;
+      } else if (boss.state === "charge" && arch.id === "rush") {
+        f *= 0.6;
+      } else if (boss.state === "summonCast" || boss.state === "warpIn") {
+        f *= 1.3;
+      }
+      if (this.runtime.timeSec <= boss.exposedUntil) f *= 1.3;
+      if (arch.id === "berserker" && boss.phase === 3) f *= 0.85;
+      return f;
+    }
     damageBoss(dmg, move) {
       const boss = this.boss;
       const sprite = this.bossSprite;
       if (!boss || !sprite || !sprite.active || this.finished) return;
+      dmg = Math.max(1, Math.round(dmg * this.bossIncomingFactor(move)));
       boss.hp -= dmg;
       boss.hurtTimer = 0.16;
       this.lastDamageAtSec = this.runtime.timeSec;
@@ -2637,7 +2732,7 @@
         return;
       }
       const mitigation = Math.min(0.6, heroMitigation(this.battleStats) + this.mods.mitigationAdd);
-      const scaled = damage * difficultyDef(this.difficulty).monsterDmgMul * bossArchetype(this.stageIndex).dmgMul;
+      const scaled = damage * difficultyDef(this.difficulty).monsterDmgMul * bossArchetype(this.stageIndex).dmgMul * bossStageDmgScale(this.stageIndex);
       const finalDmg = Math.max(4, Math.round(scaled * (1 - mitigation) * this.mods.takenMul));
       if (this.runtime.hp - finalDmg <= 0 && this.mods.reviveFrac > 0 && !this.reviveUsed) {
         this.reviveUsed = true;
@@ -2885,6 +2980,115 @@
         depth: 9,
         duration: 240
       });
+    }
+    // ---- Cut-in banner for special moves (round 8) ----
+    // Built once per battle; showing it only re-textures the portrait,
+    // swaps two text strings and replays a tween on the same container.
+    buildCutin() {
+      const band = this.add.rectangle(0, 0, 100, 118, 1314828, 0.9);
+      const stripe = this.add.rectangle(0, -52, 100, 7, 16760331, 1);
+      const portrait = this.add.image(-330, 0, "hero_teen").setDisplaySize(104, 104);
+      const charText = this.add.text(-262, -34, "", {
+        fontFamily: "'VarelaRound', 'Hiragino Maru Gothic ProN', sans-serif",
+        fontSize: "17px",
+        fontStyle: "bold",
+        color: "#ffd166"
+      }).setOrigin(0, 0.5);
+      const moveText = this.add.text(-262, 12, "", {
+        fontFamily: "'VarelaRound', 'Hiragino Maru Gothic ProN', sans-serif",
+        fontSize: "37px",
+        fontStyle: "bold",
+        color: "#ffffff",
+        stroke: "#3b210d",
+        strokeThickness: 6
+      }).setOrigin(0, 0.5);
+      const box = this.add.container(0, 0, [band, stripe, portrait, charText, moveText]).setDepth(70).setVisible(false);
+      box.__band = band;
+      box.__stripe = stripe;
+      this.cutinBox = box;
+      this.cutinPortrait = portrait;
+      this.cutinCharText = charText;
+      this.cutinMoveText = moveText;
+    }
+    setCutinEnabled(on) {
+      this.cutinOn = on;
+      if (!on && this.cutinBox) {
+        this.tweens.killTweensOf(this.cutinBox);
+        this.cutinBox.setVisible(false);
+      }
+    }
+    /** Special-move presentation: with cut-ins ON, the portrait banner
+     *  sweeps in for ~0.8s; OFF, the move name appears as a plain popup
+     *  instead. Rate-limited per side so banners cannot stack up; the
+     *  battle itself is never paused or delayed by the presentation. */
+    showCutin(who, moveName) {
+      if (this.trainExternalDrive || this.finished) return;
+      const now = this.runtime.timeSec;
+      if (now - this.lastCutinAt < (who === "boss" ? 7 : 5)) return;
+      this.lastCutinAt = now;
+      if (!this.cutinOn) {
+        if (who === "hero") {
+          this.spawnPopup(this.player.x, this.player.y - 150, moveName, "#ffd166", "26px");
+        } else if (this.bossSprite) {
+          this.spawnPopup(
+            this.viewClampedX(this.bossSprite.x),
+            this.bossSprite.y - (this.boss?.centerOffY ?? 100) - 170,
+            moveName,
+            "#f87171",
+            "26px"
+          );
+        }
+        return;
+      }
+      const box = this.cutinBox;
+      const portrait = this.cutinPortrait;
+      if (!box || !portrait || !this.cutinCharText || !this.cutinMoveText) return;
+      const wv = this.cameras.main.worldView;
+      const width = Math.min(wv.width * 0.94, 860);
+      const band = box.__band;
+      const stripe = box.__stripe;
+      band.setSize(width, 118);
+      stripe.setSize(width, 7);
+      stripe.setY(-52);
+      portrait.setX(-width / 2 + 66);
+      this.cutinCharText.setX(-width / 2 + 128);
+      this.cutinMoveText.setX(-width / 2 + 128);
+      if (who === "hero") {
+        portrait.setTexture(`hero_teen${this.ageSuffix()}`);
+        portrait.clearTint();
+        portrait.setFlipX(false);
+        this.cutinCharText.setText(this.hero.name);
+      } else {
+        const boss = this.boss;
+        if (!boss || !this.bossSprite) return;
+        portrait.setTexture(this.bossSprite.texture.key);
+        portrait.setTint(boss.def.tint);
+        portrait.setFlipX(true);
+        this.cutinCharText.setText(boss.def.name);
+      }
+      portrait.setDisplaySize(104, 104);
+      this.cutinMoveText.setText(moveName);
+      const cy = wv.y + wv.height * 0.3;
+      this.tweens.killTweensOf(box);
+      box.setVisible(true);
+      box.setAlpha(1);
+      box.setPosition(wv.centerX + width * 0.62, cy);
+      this.tweens.add({
+        targets: box,
+        x: wv.centerX,
+        duration: 170,
+        ease: "Back.easeOut"
+      });
+      this.tweens.add({
+        targets: box,
+        x: wv.centerX - width * 0.62,
+        alpha: 0,
+        delay: 640,
+        duration: 200,
+        ease: "Quad.easeIn",
+        onComplete: () => box.setVisible(false)
+      });
+      audio.playSfx("jackpot", 0.35);
     }
     announceMove(key, text, color) {
       if (this.announcedMoves.has(key)) return;
@@ -3256,6 +3460,7 @@
       }
     }
     releaseCharged() {
+      this.showCutin("hero", "\u6E3E\u8EAB\u306E\u6E9C\u3081\u65AC\u308A");
       audio.playSfx("attack", 0.8);
       this.attackTimer = 0.4;
       this.attackHitSet.clear();
@@ -3422,6 +3627,7 @@
             boss.state = "jumpSlam";
             boss.stateT = 1.6;
             boss.slammed = false;
+            this.showCutin("boss", "\u843D\u4E0B\u653B\u6483");
             if (boss.kind === "bat") {
               const ang = Math.atan2(this.player.y - 40 - sprite.y, this.player.x - sprite.x);
               body.setVelocity(Math.cos(ang) * 520, Math.sin(ang) * 520);
@@ -3436,6 +3642,7 @@
             break;
           case "barrage": {
             boss.state = "barrage";
+            this.showCutin("boss", "\u5F3E\u5E55\u30D0\u30E9\u30FC\u30B8");
             boss.barrageLeft = boss.phase === 3 ? 5 : 3;
             boss.barrageT = 0;
             boss.stateT = boss.barrageLeft * 0.17 + 0.35;
@@ -3467,6 +3674,7 @@
             break;
           case "summon":
             boss.state = "summonCast";
+            this.showCutin("boss", "\u53EC\u559A");
             boss.stateT = 0.55 * tele;
             body.setVelocity(0, 0);
             sprite.setTint(16777215);
@@ -3552,6 +3760,7 @@
             boss.state = "recover";
             boss.stateT = 0.7;
             body.setVelocityX(0);
+            if (arch.id === "rush") boss.exposedUntil = this.runtime.timeSec + 0.7;
           }
           break;
         }
@@ -3573,6 +3782,7 @@
             }
             boss.state = "recover";
             boss.stateT = 0.55;
+            boss.exposedUntil = this.runtime.timeSec + 0.55;
           }
           break;
         }
@@ -3611,6 +3821,7 @@
         case "counterStrike": {
           body.setVelocity(0, 0);
           if (boss.stateT <= 0) {
+            this.showCutin("boss", "\u5C45\u5408");
             audio.playSfx("attack", 0.8);
             this.spawnSlashArc(sprite.x + dir * 120, sprite.y - boss.centerOffY, 2.4, 16436245);
             this.spawnStreaks(sprite.x + dir * 60, sprite.y - boss.centerOffY, dir);
@@ -4063,7 +4274,6 @@
         pullGroup(this.boosters);
       }
       this.updateCameraFraming(dt);
-      this.backdrop.scroll(this.cameras.main.scrollX, 0);
       this.hudSyncTimer += dt;
       if (this.hudSyncTimer >= 0.08) {
         this.hudSyncTimer = 0;
@@ -4320,6 +4530,7 @@
       this.paused = false;
       this.bgmOn = true;
       this.sfxOn = true;
+      this.cutinOn = true;
       this.generation = 1;
       this.peakStats = null;
       this.modal = "none";
@@ -4331,7 +4542,7 @@
       this.toastTimer = null;
       this.frontierStage = 0;
       this.currentStage = 1;
-      this.nextAge = 20;
+      this.nextAge = PEAK_AGE;
       this.legendClear = false;
       this.difficulty = 3;
       this.batchSummary = null;
@@ -4339,12 +4550,21 @@
       // Decline flow (after a frontier clear): the hero spins the decline
       // slot before the next stage.
       this.agingNext = false;
-      this.declineFromAge = 20;
-      this.declineToAge = 30;
+      this.declineFromAge = PEAK_AGE;
+      this.declineToAge = 27;
       this.declineDone = false;
       this.spinTickCount = 0;
       this.root = root;
       this.cb = cb;
+      const skipTap = (ev) => {
+        if (!this.spinning || this.modal !== "none") return;
+        if (this.screen !== "raising" && this.screen !== "decline") return;
+        const target = ev.target;
+        if (target?.closest("button, input, a, select, textarea")) return;
+        this.cb.onSkipSpin();
+      };
+      window.addEventListener("pointerdown", skipTap, { capture: true, passive: true });
+      window.addEventListener("touchstart", skipTap, { capture: true, passive: true });
     }
     setState(partial) {
       const wasSpinning = this.spinning;
@@ -4372,6 +4592,7 @@
       if (partial.paused !== void 0) this.paused = partial.paused;
       if (partial.bgmOn !== void 0) this.bgmOn = partial.bgmOn;
       if (partial.sfxOn !== void 0) this.sfxOn = partial.sfxOn;
+      if (partial.cutinOn !== void 0) this.cutinOn = partial.cutinOn;
       if (partial.generation !== void 0) this.generation = partial.generation;
       if (partial.peakStats !== void 0) this.peakStats = partial.peakStats;
       if (partial.frontierStage !== void 0) this.frontierStage = partial.frontierStage;
@@ -4754,7 +4975,7 @@
             \u904B\u547D\u30B9\u30ED\u30C3\u30C8\u82F1\u96C4\u4F1D
           </h1>
           <p style="margin:0 0 10px;font-size:clamp(13px,2.2vw,15px);font-weight:700;line-height:1.45;color:#5c371c;">
-            \u751F\u307E\u308C\u305F\u77AC\u9593\u306E<b>1\u6B73</b>\u304B\u3089<b>20\u6B73</b>\u307E\u3067\u6BCE\u5E74\u30B9\u30ED\u30C3\u30C8\u3067\u80FD\u529B\u30AC\u30C1\u30E3\u300220\u6B73\u304C<b>\u5168\u76DB\u671F</b>\u3002<br/>
+            \u751F\u307E\u308C\u305F\u77AC\u9593\u306E<b>9\u6B73</b>\u304B\u3089<b>17\u6B73</b>\u307E\u3067\u6BCE\u5E74\u30B9\u30ED\u30C3\u30C8\u3067\u80FD\u529B\u30AC\u30C1\u30E3\u300217\u6B73\u304C<b>\u5168\u76DB\u671F</b>\u3002<br/>
             \u305D\u306E\u5F8C\u306F\u30D0\u30C8\u30EB\u3092\u7D4C\u308B\u3054\u3068\u306B<b>\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8</b>\u304C\u56DE\u308A\u3001\u80FD\u529B\u306F\u4E0B\u304C\u3063\u3066\u3044\u304F\u3002<br/>
             \u3054\u304F\u7A00\u306B\u7279\u6B8A\u80FD\u529B\u304C\u767A\u73FE\u3059\u308B\u3002\u30A2\u30AF\u30B7\u30E7\u30F3\u306F<b>\u30AA\u30FC\u30C8\u9032\u884C</b>\u3001\u76F8\u624B\u306F\u5404\u5E74\u4EE3\u306E<b>\u30DC\u30B9</b>\u3002<br/>
             \u5012\u308C\u308B\u82F1\u96C4\u3082\u3044\u308B\u3002\u7269\u8A9E\u306F\u4E16\u4EE3\u4EA4\u4EE3\u30EA\u30EC\u30FC\u3067\u7D9A\u3044\u3066\u3044\u304F\u2014\u2014100\u6B73\u307E\u3067\u898B\u5C4A\u3051\u3088\u3046\u3002
@@ -4763,7 +4984,7 @@
           ${frontierHtml}
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
             <button id="btn-start-raising" data-start="true" aria-label="Start" class="btn-game btn-primary" style="font-size:clamp(16px,2.6vw,19px);padding:12px 20px;">
-              \u5192\u967A\u3092\u306F\u3058\u3081\u308B\uFF081\u6B73\u304B\u3089\uFF09
+              \u5192\u967A\u3092\u306F\u3058\u3081\u308B\uFF089\u6B73\u304B\u3089\uFF09
             </button>
             <button id="btn-open-saves" class="btn-game btn-blue" style="font-size:clamp(14px,2.2vw,16px);padding:10px 18px;">
               \u4FDD\u5B58\u3057\u305F\u82F1\u96C4\u3067\u51FA\u6483\uFF08${this.savedHeroes.length}\u4EBA\uFF09
@@ -4815,12 +5036,12 @@
         </div>
 
         <div style="display:flex;flex-direction:column;gap:5px;">
-          ${this.statBarHtml("hp", "\u4F53\u529B", "#ef4444", 200, deltas)}
-          ${this.statBarHtml("atk", "\u653B\u6483", "#f97316", 70, deltas)}
-          ${this.statBarHtml("def", "\u9632\u5FA1", "#78716c", 70, deltas)}
-          ${this.statBarHtml("spd", "\u7D20\u65E9\u3055", "#3b82f6", 70, deltas)}
-          ${this.statBarHtml("jmp", "\u30B8\u30E3\u30F3\u30D7", "#22c55e", 70, deltas)}
-          ${this.statBarHtml("luck", "\u904B", "#a855f7", 55, deltas)}
+          ${this.statBarHtml("hp", "\u4F53\u529B", "#ef4444", 330, deltas)}
+          ${this.statBarHtml("atk", "\u653B\u6483", "#f97316", 115, deltas)}
+          ${this.statBarHtml("def", "\u9632\u5FA1", "#78716c", 115, deltas)}
+          ${this.statBarHtml("spd", "\u7D20\u65E9\u3055", "#3b82f6", 115, deltas)}
+          ${this.statBarHtml("jmp", "\u30B8\u30E3\u30F3\u30D7", "#22c55e", 115, deltas)}
+          ${this.statBarHtml("luck", "\u904B", "#a855f7", 75, deltas)}
         </div>
 
         <div style="border-top:2px dashed #d6b88d;padding-top:6px;">
@@ -4834,14 +5055,14 @@
     renderRaising() {
       const h = this.hero;
       if (!h) return "";
-      const isDone = h.age >= 20;
-      const stageName = h.age <= 5 ? "\u4E73\u5150\u671F" : h.age <= 10 ? "\u5C11\u5E74\u671F" : h.age <= 15 ? "\u9752\u5E74\u671F" : isDone ? "\u5168\u76DB\u671F" : "\u6210\u9577\u671F";
+      const isDone = h.age >= PEAK_AGE;
+      const stageName = h.age <= 11 ? "\u5C11\u5E74\u671F" : h.age <= 14 ? "\u6210\u9577\u671F" : isDone ? "\u5168\u76DB\u671F" : "\u9752\u5E74\u671F";
       const bannerClass = this.lastRoll?.newAbility ? "background:linear-gradient(90deg,#f0abfc,#facc15);color:#4b2b14;" : this.lastRoll?.tier === "jackpot" ? "background:linear-gradient(90deg,#ffd84d,#ff9f1c);color:#4b2b14;" : this.lastRoll?.tier === "lucky" ? "background:linear-gradient(90deg,#fde047,#a3e635);color:#4b2b14;" : "background:#fff3d6;color:#5c371c;";
       const bannerText = this.spinning ? "\u904B\u547D\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026" : this.lastRoll ? this.lastRoll.headline : "\u82F1\u96C4\u304C\u8A95\u751F\u3057\u305F\u3002\u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3057\u30661\u6B73\u305A\u3064\u6210\u9577\u3057\u3088\u3046";
       const deltas = this.lastRoll && !this.spinning ? this.lastRoll.statDeltas : null;
       const bs = this.batchSummary;
       const batchHtml = bs && isDone ? `<div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:12px;padding:7px 10px;margin-top:8px;font-size:12.5px;font-weight:800;color:#5c371c;line-height:1.55;">
-             <span style="color:#d62839;">20\u6B73\u307E\u3067\u306E\u6210\u9577\u307E\u3068\u3081\uFF08${bs.years}\u5E74\u5206\uFF09</span><br/>
+             <span style="color:#d62839;">17\u6B73\u307E\u3067\u306E\u6210\u9577\u307E\u3068\u3081\uFF08${bs.years}\u5E74\u5206\uFF09</span><br/>
              \u4F53\u529B +${bs.statGains.hp} / \u653B\u6483 +${bs.statGains.atk} / \u9632\u5FA1 +${bs.statGains.def} / \u7D20\u65E9\u3055 +${bs.statGains.spd} / \u30B8\u30E3\u30F3\u30D7 +${bs.statGains.jmp} / \u904B +${bs.statGains.luck}<br/>
              \u5F53\u305F\u308A ${bs.luckyCount}\u56DE \u30FB \u5927\u5F53\u305F\u308A ${bs.jackpotCount}\u56DE${bs.abilitiesGained.length > 0 ? ` \u30FB \u767A\u73FE\uFF1A ${bs.abilitiesGained.map((id) => this.esc(ABILITIES[id].name)).join("\u3001")}` : ""}
            </div>` : "";
@@ -4860,13 +5081,13 @@
             \u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3059\uFF08\u6B21: ${h.age + 1}\u6B73\uFF09
           </button>
           <div style="font-size:11.5px;font-weight:700;color:#ffe9c9;text-align:center;">
-            \u9AD8\u901F\u80B2\u6210\u30FB\u4E00\u6C17\u306B20\u6B73\u30FB\u30EA\u30BB\u30DE\u30E9\u306F\u53F3\u4E0A\u306E\u300C\u8A2D\u5B9A\u300D\u304B\u3089
+            \u9AD8\u901F\u80B2\u6210\u30FB\u4E00\u6C17\u306B17\u6B73\u30FB\u30EA\u30BB\u30DE\u30E9\u306F\u53F3\u4E0A\u306E\u300C\u8A2D\u5B9A\u300D\u304B\u3089
           </div>
         </div>`;
       return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="story-badge" style="font-size:14px;">\u5E74\u9F62\uFF1A ${h.age}\u6B73 / 20\u6B73\uFF08${stageName}\uFF09</span>
+          <span class="story-badge" style="font-size:14px;">\u5E74\u9F62\uFF1A ${h.age}\u6B73 / 17\u6B73\uFF08${stageName}\uFF09</span>
           <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u8EE2\u751F ${h.rebirths}\u56DE</span>
         </div>
         <div style="display:flex;gap:8px;">
@@ -4976,7 +5197,7 @@
             </div>
             <button id="btn-resume" class="btn-game btn-green interactive">\u3064\u3065\u3051\u308B</button>
             <button id="btn-retry-action" class="btn-game btn-gold interactive">\u30B9\u30C6\u30FC\u30B8\u3092\u6700\u521D\u304B\u3089</button>
-            <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">1\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059</button>
+            <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">9\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059</button>
             <button id="btn-title" class="btn-game btn-slate interactive">\u30BF\u30A4\u30C8\u30EB\u3078</button>
           </div>
         </div>` : "";
@@ -5034,7 +5255,7 @@
     // Everything that is not core play lives here: sound on/off (BGM /
     // SFX separately), the run's fate-rolled difficulty (display only —
     // it is decided when a hero's adventure begins, never chosen), and
-    // the raising support actions （リセマラ / 高速育成 / 一気に20歳）,
+    // the raising support actions （リセマラ / 高速育成 / 一気に17歳）,
     // shown enabled only where they make sense, with the reason written
     // out when they do not.
     renderSettingsModal() {
@@ -5044,8 +5265,8 @@
       const busy = this.spinning || this.autoSpinning;
       const rerollEnabled = (inRaising || inDecline) && !busy;
       const rerollReason = rerollEnabled ? "" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
-      const fastEnabled = inRaising && !!h && h.age < 20 && !busy;
-      const fastReason = fastEnabled ? "" : inDecline ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093" : inRaising && h && h.age >= 20 ? "20\u6B73\u306B\u5230\u9054\u6E08\u307F\u3067\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
+      const fastEnabled = inRaising && !!h && h.age < PEAK_AGE && !busy;
+      const fastReason = fastEnabled ? "" : inDecline ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093" : inRaising && h && h.age >= PEAK_AGE ? "17\u6B73\u306B\u5230\u9054\u6E08\u307F\u3067\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
       const rowLabel = (t) => `<div style="font-size:12px;font-weight:900;color:#8c6239;">${t}</div>`;
       const reasonHtml = (r) => r ? `<div style="font-size:11.5px;font-weight:700;color:#a16207;">${r}</div>` : "";
       return `
@@ -5064,6 +5285,13 @@
               </div>
             </div>
             <div>
+              ${rowLabel("\u8868\u793A")}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;align-items:center;">
+                <button id="btn-toggle-cutin" class="btn-game btn-sm ${this.cutinOn ? "btn-green" : "btn-slate"} interactive">\u30AB\u30C3\u30C8\u30A4\u30F3 ${this.cutinOn ? "\u30AA\u30F3" : "\u30AA\u30D5"}</button>
+                <span style="font-size:11.5px;font-weight:700;color:#7d4822;">\u5FC5\u6BBA\u6280\u306E\u30AB\u30C3\u30C8\u30A4\u30F3\u8868\u793A\u3002\u30AA\u30D5\u3067\u306F\u6280\u540D\u3060\u3051\u3092\u6587\u5B57\u3067\u8868\u793A\u3057\u307E\u3059</span>
+              </div>
+            </div>
+            <div>
               ${rowLabel("\u96E3\u6613\u5EA6")}
               <div style="font-size:13.5px;font-weight:800;color:#5c371c;line-height:1.55;margin-top:2px;">
                 \u4ECA\u56DE\u306E\u96E3\u6613\u5EA6\uFF1A <span style="color:#d62839;">\u8A2D\u5B9A${this.difficulty}</span><br/>
@@ -5074,7 +5302,7 @@
               ${rowLabel("\u80B2\u6210\u306E\u88DC\u52A9\u64CD\u4F5C")}
               <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
                 <button id="btn-settings-autospin" class="btn-game btn-gold btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u9AD8\u901F\u80B2\u6210\uFF08\u81EA\u52D5\u3067\u56DE\u3057\u7D9A\u3051\u308B\uFF09</button>
-                <button id="btn-settings-skip" class="btn-game btn-blue btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u4E00\u6C17\u306B20\u6B73</button>
+                <button id="btn-settings-skip" class="btn-game btn-blue btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u4E00\u6C17\u306B17\u6B73</button>
                 ${reasonHtml(fastReason)}
                 <button id="btn-settings-reroll" class="btn-game btn-purple btn-sm interactive" ${rerollEnabled ? "" : "disabled"}>\u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09\u2014 \u96E3\u6613\u5EA6\u3082\u5F15\u304D\u76F4\u3057</button>
                 ${reasonHtml(rerollReason)}
@@ -5117,7 +5345,7 @@
       const resultDetailHtml = `
       <div class="modal-scroll" style="max-height:36dvh;text-align:left;">
         <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;">
-          <div style="font-size:12px;font-weight:900;color:#8c6239;">\u6700\u7D42\u30B9\u30C6\u30FC\u30BF\u30B9\uFF08\u5168\u76DB\u671F\uFF1D20\u6B73\u3068\u306E\u6BD4\u8F03\uFF09</div>
+          <div style="font-size:12px;font-weight:900;color:#8c6239;">\u6700\u7D42\u30B9\u30C6\u30FC\u30BF\u30B9\uFF08\u5168\u76DB\u671F\uFF1D17\u6B73\u3068\u306E\u6BD4\u8F03\uFF09</div>
           ${statRows}
         </div>
         <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;">
@@ -5167,7 +5395,7 @@
               \u82F1\u96C4\u3092\u30BB\u30FC\u30D6
             </button>
             <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">
-              1\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059
+              9\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059
             </button>
             <button id="btn-title" class="btn-game btn-slate interactive" style="grid-column:1 / -1;">
               \u30BF\u30A4\u30C8\u30EB\u3078\u3082\u3069\u308B
@@ -5179,7 +5407,7 @@
     }
     renderSavesModal() {
       const listHtml = this.savedHeroes.length === 0 ? `<div style="text-align:center;padding:24px;font-weight:700;color:#7d4822;">
-             \u307E\u3060\u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u304C\u3044\u307E\u305B\u3093\u3002<br/>20\u6B73\u307E\u3067\u80B2\u3066\u3066\u300C\u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6\u300D\u3067\u4FDD\u5B58\u3057\u3088\u3046\uFF01
+             \u307E\u3060\u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u304C\u3044\u307E\u305B\u3093\u3002<br/>17\u6B73\u307E\u3067\u80B2\u3066\u3066\u300C\u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6\u300D\u3067\u4FDD\u5B58\u3057\u3088\u3046\uFF01
            </div>` : this.savedHeroes.map(
         (sh) => `
               <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
@@ -5308,6 +5536,10 @@
         const sfxOn = this.cb.onToggleSfx();
         this.setState({ sfxOn });
       });
+      on("btn-toggle-cutin", () => {
+        const cutinOn = this.cb.onToggleCutin();
+        this.setState({ cutinOn });
+      });
       on("btn-settings-reroll", () => this.cb.onRebirth());
       on("btn-settings-autospin", () => {
         this.setState({ modal: "none" });
@@ -5402,6 +5634,16 @@
       // Local version: generational relay + aging
       this.frontierStage = 0;
       // highest stage cleared (0 = none yet)
+      // Round 8: the decline slot is owed per HERO, not per world. The
+      // world frontier above only records reach (stage select, records);
+      // aging follows this hero's own highest clear. Before round 8 the
+      // decline was keyed to world-frontier clears only, so any hero
+      // playing through already-cleared stages — or a fresh hero in a
+      // world whose frontier was already high — never aged at all, and
+      // the aging that did happen targeted ageAfterClears(clearsThisRun),
+      // which diverged from the stage actually being fought.
+      this.heroClearedStage = 0;
+      this.cutinOn = true;
       // Stage replay selection (round 6): consumed by the next sortie
       // that does not name a stage explicitly; null = frontier sortie.
       this.selectedStage = null;
@@ -5413,13 +5655,13 @@
       this.difficulty = 3;
       this.generation = 1;
       this.peakStats = null;
-      // age-20 snapshot for the result screen
+      // age-17 (peak) snapshot for the result screen
       this.bgmOn = true;
       this.sfxOn = true;
       this.batchSummary = null;
       this.nextHero = null;
       this.nextStage = 1;
-      this.nextAge = 20;
+      this.nextAge = PEAK_AGE;
       this.legendClear = false;
       // Round-3 flow state: growth rolls are computed at spin start (so the
       // slot cells can roll/lock onto known values), and frontier clears now
@@ -5456,6 +5698,9 @@
           this.ui.setState({ modal: "none" });
           this.currentHero = { ...hero, stats: { ...hero.stats }, abilities: [...hero.abilities] };
           this.clearsThisRun = 0;
+          this.heroClearedStage = 0;
+          this.pendingDecline = null;
+          this.pendingDeclineRoll = null;
           this.rollRunDifficulty();
           this.generation = this.currentHero.rebirths + 1;
           this.peakStats = { ...this.currentHero.stats };
@@ -5527,6 +5772,14 @@
           void saveAudioSettings({ bgmOn: this.bgmOn, sfxOn: this.sfxOn });
           if (this.sfxOn) audio.playSfx("click");
           return this.sfxOn;
+        },
+        onToggleCutin: () => {
+          audio.unlock();
+          this.cutinOn = !this.cutinOn;
+          void saveDisplaySettings({ cutinOn: this.cutinOn });
+          this.getActionScene()?.setCutinEnabled(this.cutinOn);
+          audio.playSfx("click");
+          return this.cutinOn;
         }
       });
       this.phaserGame = new phaser_shim_default.Game({
@@ -5591,11 +5844,12 @@
       void this.hydratePersistentState();
     }
     async hydratePersistentState() {
-      const [heroes, recs, frontier, audioSettings] = await Promise.all([
+      const [heroes, recs, frontier, audioSettings, displaySettings] = await Promise.all([
         loadSavedHeroes(),
         loadRecords(),
         loadFrontierStage(),
-        loadAudioSettings()
+        loadAudioSettings(),
+        loadDisplaySettings()
       ]);
       this.savedHeroes = heroes;
       this.records = recs;
@@ -5603,6 +5857,7 @@
       this.frontierStage = Math.min(frontier, MAX_STAGE);
       this.bgmOn = audioSettings.bgmOn;
       this.sfxOn = audioSettings.sfxOn;
+      this.cutinOn = displaySettings.cutinOn;
       audio.setBgmMuted(!this.bgmOn);
       audio.setSfxMuted(!this.sfxOn);
       this.ui.setState({
@@ -5610,7 +5865,8 @@
         records: this.records,
         frontierStage: this.frontierStage,
         bgmOn: this.bgmOn,
-        sfxOn: this.sfxOn
+        sfxOn: this.sfxOn,
+        cutinOn: this.cutinOn
       });
     }
     /** Fate rolls this run's difficulty (設定1〜6). Called at every run
@@ -5619,7 +5875,7 @@
       this.difficulty = rollRandomDifficulty();
       void saveDifficulty(this.difficulty);
     }
-    /** Snapshot the hero's stats the moment they reach the age-20 peak. */
+    /** Snapshot the hero's stats the moment they reach the age-17 peak. */
     notePeakReached(hero) {
       if (hero.age >= PEAK_AGE && !this.peakStats) {
         this.peakStats = { ...hero.stats };
@@ -5771,6 +6027,7 @@
       this.screen = "raising";
       this.paused = false;
       this.clearsThisRun = 0;
+      this.heroClearedStage = 0;
       this.rollRunDifficulty();
       this.generation = this.rebirths + 1;
       this.peakStats = null;
@@ -5786,7 +6043,7 @@
       if (!this.phaserGame.scene.isActive("RaisingScene")) {
         this.phaserGame.scene.start("RaisingScene");
       }
-      this.getRaisingScene()?.setHeroAge(1);
+      this.getRaisingScene()?.setHeroAge(START_AGE);
       audio.playBgm("raising");
       this.ui.setState({
         screen: "raising",
@@ -5921,6 +6178,13 @@
     }
     launchAction(hero, stageIndex) {
       audio.unlock();
+      if (this.pendingDecline) {
+        const target = resolveLaunchStage(this.selectedStage, stageIndex, this.relayStage);
+        if (target > this.heroClearedStage) {
+          this.enterDecline();
+          return;
+        }
+      }
       this.stopSpinTimers();
       this.notePeakReached(hero);
       this.screen = "playing";
@@ -5944,6 +6208,7 @@
         autoPlay: true,
         speed: this.speed,
         difficulty: this.difficulty,
+        cutin: this.cutinOn,
         callbacks: {
           onHudUpdate: (st, activeHero) => {
             this.lastScore = st.score;
@@ -5966,16 +6231,26 @@
               totalRebirths: Math.max(this.records.totalRebirths, this.rebirths)
             };
             void saveRecords(this.records);
-            if (isNewFrontier) {
+            const isProgression = this.currentStage > this.heroClearedStage;
+            if (isProgression) {
+              this.heroClearedStage = this.currentStage;
               this.clearsThisRun += 1;
-              const wasAge100 = activeHero.age >= AGE_LADDER[AGE_LADDER.length - 1];
-              this.legendClear = wasAge100;
-              this.nextAge = ageAfterClears(this.clearsThisRun);
-              this.nextStage = Math.min(this.currentStage + 1, MAX_STAGE);
-              this.agingNext = !wasAge100;
-              this.pendingDecline = wasAge100 ? null : { fromAge: activeHero.age, toAge: this.nextAge };
-              this.nextHero = null;
               this.currentHero = activeHero;
+              if (this.currentStage >= MAX_STAGE) {
+                this.legendClear = true;
+                this.agingNext = false;
+                this.pendingDecline = null;
+                this.nextAge = activeHero.age;
+                this.nextStage = MAX_STAGE;
+                this.nextHero = activeHero;
+              } else {
+                this.legendClear = false;
+                this.nextAge = AGE_LADDER[this.currentStage];
+                this.nextStage = Math.min(this.currentStage + 1, MAX_STAGE);
+                this.agingNext = true;
+                this.pendingDecline = { fromAge: activeHero.age, toAge: this.nextAge };
+                this.nextHero = null;
+              }
             } else {
               this.legendClear = false;
               this.agingNext = false;
@@ -6060,7 +6335,7 @@
       if (!this.phaserGame.scene.isActive("RaisingScene")) {
         this.phaserGame.scene.start("RaisingScene");
       }
-      this.getRaisingScene()?.setHeroAge(1);
+      this.getRaisingScene()?.setHeroAge(START_AGE);
       audio.playBgm("none");
       this.ui.setState({
         screen: "title",
