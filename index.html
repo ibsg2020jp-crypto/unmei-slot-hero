@@ -220,6 +220,52 @@
       background: linear-gradient(180deg, #fff6cf 0%, #ffe38e 100%);
     }
 
+    /* Round-3 slot: six fixed stat cells (3x2 grid) whose numbers roll
+       and lock in one by one. */
+    .slot-cells {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      background: #2c1810;
+      padding: 9px;
+      border-radius: 14px;
+      border: 3px solid #ffd166;
+      box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.55);
+    }
+
+    .slot-cell {
+      height: 58px;
+    }
+
+    .slot-cell .cell-value {
+      font-size: 21px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .slot-cell.cell-big-gain {
+      box-shadow: 0 0 14px #ffd84d, inset 0 0 10px rgba(255, 215, 0, 0.55);
+      border-color: #f59e0b;
+      transform: scale(1.05);
+    }
+
+    .slot-cell.cell-big-loss {
+      box-shadow: 0 0 14px #60a5fa, inset 0 0 10px rgba(96, 165, 250, 0.45);
+      border-color: #2563eb;
+      transform: scale(1.05);
+    }
+
+    /* Decline slot cabinet: same machine, night palette. */
+    .decline-cabinet {
+      background: linear-gradient(180deg, #4c5a8a 0%, #2b3355 100%);
+      border-color: #1e2440;
+      box-shadow: 0 7px 0 #1e2440, 0 14px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .decline-cabinet .slot-cells {
+      background: #141a30;
+      border-color: #818cf8;
+    }
+
     .slot-reel.jackpot-glow {
       box-shadow: 0 0 16px #ffd84d, inset 0 0 12px rgba(255, 215, 0, 0.6);
       border-color: #f59e0b;

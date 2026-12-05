@@ -173,15 +173,16 @@
     return {
       id: String(r.id),
       name: typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 18) : "\u540D\u3082\u306A\u304D\u82F1\u96C4",
-      age: 15,
+      age: 20,
       stats: {
         hp: num(st.hp, 60),
         atk: num(st.atk, 20),
+        def: num(st.def, 15),
         spd: num(st.spd, 20),
         jmp: num(st.jmp, 20),
         luck: num(st.luck, 15)
       },
-      abilities: Array.isArray(r.abilities) ? r.abilities.slice(0, 6) : [],
+      abilities: Array.isArray(r.abilities) ? r.abilities.slice(0, 30) : [],
       grade: typeof r.grade === "string" ? r.grade : "B",
       rebirths: typeof r.rebirths === "number" && Number.isFinite(r.rebirths) ? r.rebirths : 0,
       luckyCount: typeof r.luckyCount === "number" && Number.isFinite(r.luckyCount) ? r.luckyCount : 0,
@@ -712,59 +713,72 @@
   };
 
   // src/slotLogic.ts
+  var ABILITY_DROP_RATE = 1e-4;
   var ABILITIES = {
-    doubleJump: {
-      id: "doubleJump",
-      name: "\u4E8C\u6BB5\u30B8\u30E3\u30F3\u30D7",
-      shortDesc: "\u7A7A\u4E2D\u3067\u3055\u3089\u306B\u3082\u30461\u56DE\u30B8\u30E3\u30F3\u30D7\u3067\u304D\u308B",
-      icon: "\u4E8C\u6BB5",
-      color: "#38bdf8"
-    },
-    piercingWave: {
-      id: "piercingWave",
-      name: "\u8CAB\u901A\u30BD\u30FC\u30C9\u6CE2",
-      shortDesc: "\u653B\u6483\u3067\u6575\u3092\u8CAB\u304F\u5149\u306E\u65AC\u6483\u3092\u653E\u3064",
-      icon: "\u8CAB\u901A",
-      color: "#facc15"
-    },
-    invincibleDash: {
-      id: "invincibleDash",
-      name: "\u7121\u6575\u30C0\u30C3\u30B7\u30E5",
-      shortDesc: "\u30C0\u30C3\u30B7\u30E5\u4E2D\u306F\u7121\u6575\u3002\u6575\u3082\u5439\u304D\u98DB\u3070\u3059",
-      icon: "\u75BE\u8D70",
-      color: "#fb7185"
-    },
-    magnet: {
-      id: "magnet",
-      name: "\u30B3\u30A4\u30F3\u78C1\u77F3",
-      shortDesc: "\u5468\u56F2\u306E\u30B3\u30A4\u30F3\u3084\u9EC4\u91D1\u30EA\u30F3\u30B4\u3092\u81EA\u52D5\u5438\u5F15",
-      icon: "\u5438\u5F15",
-      color: "#a78bfa"
-    },
-    critical: {
-      id: "critical",
-      name: "\u4F1A\u5FC3\u306E\u4E00\u6483",
-      shortDesc: "\u9AD8\u78BA\u7387\u30672\u500D\u30C0\u30E1\u30FC\u30B8\uFF06\u7D19\u5439\u96EA\u30DC\u30FC\u30CA\u30B9",
-      icon: "\u4F1A\u5FC3",
-      color: "#f97316"
-    },
-    glide: {
-      id: "glide",
-      name: "\u305D\u3088\u98A8\u6ED1\u7A7A",
-      shortDesc: "\u30B8\u30E3\u30F3\u30D7\u9577\u62BC\u3057\u3067\u3075\u3093\u308F\u308A\u3086\u3063\u304F\u308A\u843D\u4E0B",
-      icon: "\u6ED1\u7A7A",
-      color: "#34d399"
-    }
+    doubleJump: { id: "doubleJump", name: "\u4E8C\u6BB5\u30B8\u30E3\u30F3\u30D7", shortDesc: "\u7A7A\u4E2D\u3067\u3055\u3089\u306B\u3082\u30461\u56DE\u30B8\u30E3\u30F3\u30D7\u3067\u304D\u308B", icon: "\u4E8C\u6BB5", color: "#38bdf8" },
+    piercingWave: { id: "piercingWave", name: "\u8CAB\u901A\u30BD\u30FC\u30C9\u6CE2", shortDesc: "\u653B\u6483\u3067\u6575\u3092\u8CAB\u304F\u5149\u306E\u65AC\u6483\u3092\u653E\u3064", icon: "\u8CAB\u901A", color: "#facc15" },
+    invincibleDash: { id: "invincibleDash", name: "\u7121\u6575\u30C0\u30C3\u30B7\u30E5", shortDesc: "\u30C0\u30C3\u30B7\u30E5\u4E2D\u306F\u7121\u6575\u3002\u6575\u3082\u5439\u304D\u98DB\u3070\u3059", icon: "\u75BE\u8D70", color: "#fb7185" },
+    magnet: { id: "magnet", name: "\u30B3\u30A4\u30F3\u78C1\u77F3", shortDesc: "\u5468\u56F2\u306E\u30B3\u30A4\u30F3\u3084\u9EC4\u91D1\u30EA\u30F3\u30B4\u3092\u81EA\u52D5\u5438\u5F15", icon: "\u5438\u5F15", color: "#a78bfa" },
+    critical: { id: "critical", name: "\u4F1A\u5FC3\u306E\u4E00\u6483", shortDesc: "\u4F1A\u5FC3\u7387\u304C\u5927\u304D\u304F\u4E0A\u304C\u308B", icon: "\u4F1A\u5FC3", color: "#f97316" },
+    glide: { id: "glide", name: "\u305D\u3088\u98A8\u6ED1\u7A7A", shortDesc: "\u7A7A\u4E2D\u3067\u3086\u3063\u304F\u308A\u843D\u4E0B\u3057\u3001\u88AB\u5F3E\u3057\u306B\u304F\u3044", icon: "\u6ED1\u7A7A", color: "#34d399" },
+    ironWall: { id: "ironWall", name: "\u9244\u58C1", shortDesc: "\u53D7\u3051\u308B\u30C0\u30E1\u30FC\u30B8\u304C\u6E1B\u308B", icon: "\u9244\u58C1", color: "#94a3b8" },
+    stoneSkin: { id: "stoneSkin", name: "\u77F3\u306E\u808C", shortDesc: "\u9632\u5FA1\u304C\u56FA\u304F\u306A\u308A\u3001\u30C0\u30E1\u30FC\u30B8\u3092\u8EFD\u6E1B\u3059\u308B", icon: "\u77F3\u808C", color: "#a8a29e" },
+    regenBody: { id: "regenBody", name: "\u518D\u751F\u306E\u4F53", shortDesc: "\u6226\u95D8\u4E2D\u306B\u5C11\u3057\u305A\u3064\u56DE\u5FA9\u3057\u3001\u30D6\u30FC\u30B9\u30BF\u30FC\u52B9\u679C\u3082\u5897\u3059", icon: "\u518D\u751F", color: "#4ade80" },
+    vampireBlade: { id: "vampireBlade", name: "\u5438\u8840\u306E\u5263", shortDesc: "\u4E0E\u3048\u305F\u30C0\u30E1\u30FC\u30B8\u306E\u4E00\u90E8\u3092\u56DE\u5FA9\u306B\u5909\u3048\u308B", icon: "\u5438\u8840", color: "#e879f9" },
+    berserkHeart: { id: "berserkHeart", name: "\u6368\u3066\u8EAB\u306E\u5FC3", shortDesc: "\u4E0E\u30C0\u30E1\u30FC\u30B8\u5927\u5E45\u5897\u3002\u53D7\u3051\u308B\u30C0\u30E1\u30FC\u30B8\u3082\u5C11\u3057\u5897\u3048\u308B", icon: "\u6368\u8EAB", color: "#ef4444" },
+    flameBlade: { id: "flameBlade", name: "\u696D\u706B\u306E\u5263", shortDesc: "\u653B\u6483\u306B\u708E\u304C\u5BBF\u308A\u3001\u4E0E\u30C0\u30E1\u30FC\u30B8\u304C\u5897\u3048\u308B", icon: "\u696D\u706B", color: "#fb923c" },
+    thunderBlade: { id: "thunderBlade", name: "\u96F7\u9CF4\u306E\u5263", shortDesc: "\u96F7\u6483\u3067\u8FFD\u52A0\u30C0\u30E1\u30FC\u30B8\u3068\u4F1A\u5FC3\u304C\u51FA\u3084\u3059\u3044", icon: "\u96F7\u9CF4", color: "#fde047" },
+    frostBrand: { id: "frostBrand", name: "\u6C37\u7D50\u306E\u523B\u5370", shortDesc: "\u6575\u306E\u52D5\u304D\u304C\u920D\u308A\u3001\u63A5\u89E6\u3057\u306B\u304F\u304F\u306A\u308B", icon: "\u6C37\u7D50", color: "#7dd3fc" },
+    poisonEdge: { id: "poisonEdge", name: "\u6BD2\u5203", shortDesc: "\u653B\u6483\u306B\u6BD2\u304C\u56DE\u308A\u3001\u4E0E\u30C0\u30E1\u30FC\u30B8\u304C\u5897\u3048\u308B", icon: "\u6BD2\u5203", color: "#a3e635" },
+    swiftWind: { id: "swiftWind", name: "\u75BE\u98A8\u306E\u5FC3", shortDesc: "\u8EAB\u306E\u3053\u306A\u3057\u3067\u6575\u306E\u653B\u6483\u3092\u304B\u308F\u3057\u3084\u3059\u3044", icon: "\u75BE\u98A8", color: "#2dd4bf" },
+    shadowStep: { id: "shadowStep", name: "\u5F71\u6B69", shortDesc: "\u5F71\u306B\u7D1B\u308C\u3066\u63A5\u89E6\u3092\u907F\u3051\u3084\u3059\u3044", icon: "\u5F71\u6B69", color: "#818cf8" },
+    giantBody: { id: "giantBody", name: "\u5927\u5668\u306E\u4F53", shortDesc: "\u6700\u5927HP\u304C\u5927\u304D\u304F\u5897\u3048\u308B", icon: "\u5927\u5668", color: "#fbbf24" },
+    guardianLight: { id: "guardianLight", name: "\u52A0\u8B77\u306E\u5149", shortDesc: "\u6226\u95D8\u958B\u59CB\u6642\u306B\u52A0\u8B77\u306E\u819C\u304C\u8EAB\u3092\u5B88\u308B", icon: "\u52A0\u8B77", color: "#fef08a" },
+    phoenixHeart: { id: "phoenixHeart", name: "\u4E0D\u6B7B\u9CE5\u306E\u5FC3", shortDesc: "\u4E00\u5EA6\u3060\u3051\u5012\u308C\u305A\u306B\u5FA9\u6D3B\u3059\u308B", icon: "\u4E0D\u6B7B", color: "#f87171" },
+    luckyStar: { id: "luckyStar", name: "\u5E78\u904B\u306E\u661F", shortDesc: "\u4F1A\u5FC3\u7387\u304C\u4E0A\u304C\u308B", icon: "\u5E78\u661F", color: "#facc15" },
+    eagleEye: { id: "eagleEye", name: "\u9DF9\u306E\u76EE", shortDesc: "\u98DB\u3073\u9053\u5177\u306E\u5A01\u529B\u304C\u5927\u304D\u304F\u4E0A\u304C\u308B", icon: "\u9DF9\u76EE", color: "#38bdf8" },
+    comboMaster: { id: "comboMaster", name: "\u9023\u6483\u306E\u9054\u4EBA", shortDesc: "\u8FD1\u63A5\u30B3\u30F3\u30DC\u306E\u5A01\u529B\u304C\u4E0A\u304C\u308B", icon: "\u9023\u6483", color: "#f472b6" },
+    chargeMaster: { id: "chargeMaster", name: "\u6E9C\u3081\u306E\u9054\u4EBA", shortDesc: "\u6E9C\u3081\u65AC\u308A\u306E\u5A01\u529B\u304C\u5927\u304D\u304F\u4E0A\u304C\u308B", icon: "\u6E9C\u9054", color: "#f59e0b" },
+    sprinterSoul: { id: "sprinterSoul", name: "\u97CB\u99C4\u5929\u306E\u9B42", shortDesc: "\u624B\u6570\u304C\u5897\u3048\u3001\u653B\u6483\u983B\u5EA6\u304C\u4E0A\u304C\u308B", icon: "\u97CB\u99C4", color: "#34d399" },
+    goldHand: { id: "goldHand", name: "\u9EC4\u91D1\u306E\u624B", shortDesc: "\u30B3\u30A4\u30F3\u3068\u30B9\u30B3\u30A2\u306E\u7A3C\u304E\u304C\u5897\u3048\u308B", icon: "\u9EC4\u91D1", color: "#fde047" },
+    wiseMind: { id: "wiseMind", name: "\u8CE2\u8005\u306E\u77E5\u6075", shortDesc: "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u5931\u3046\u80FD\u529B\u304C\u6E1B\u308B", icon: "\u8CE2\u8005", color: "#93c5fd" },
+    youthSpring: { id: "youthSpring", name: "\u82E5\u3055\u306E\u6CC9", shortDesc: "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u5931\u3046\u80FD\u529B\u304C\u5927\u304D\u304F\u6E1B\u308B", icon: "\u82E5\u6CC9", color: "#6ee7b7" },
+    ironWill: { id: "ironWill", name: "\u4E0D\u5C48\u306E\u610F\u5FD7", shortDesc: "\u8FFD\u3044\u8FBC\u307E\u308C\u308B\u307B\u3069\u706B\u529B\u304C\u4E0A\u304C\u308B", icon: "\u4E0D\u5C48", color: "#fca5a5" },
+    dragonHeart: { id: "dragonHeart", name: "\u7ADC\u306E\u5FC3\u81D3", shortDesc: "\u4E0E\u30C0\u30E1\u30FC\u30B8\u3068\u6700\u5927HP\u304C\u5897\u3048\u308B", icon: "\u7ADC\u5FC3", color: "#c084fc" }
   };
-  var SLOT_SYMBOLS = [
-    { id: "hp", icon: "\u4F53", label: "\u4F53\u529B", stat: "hp", tierWeight: 1 },
-    { id: "atk", icon: "\u653B", label: "\u653B\u6483", stat: "atk", tierWeight: 1 },
-    { id: "spd", icon: "\u901F", label: "\u7D20\u65E9\u3055", stat: "spd", tierWeight: 1 },
-    { id: "jmp", icon: "\u8DF3", label: "\u30B8\u30E3\u30F3\u30D7", stat: "jmp", tierWeight: 1 },
-    { id: "luck", icon: "\u904B", label: "\u904B", stat: "luck", tierWeight: 1 },
-    { id: "star", icon: "\u661F", label: "\u5F53\u305F\u308A", tierWeight: 2 },
-    { id: "crown", icon: "\u51A0", label: "\u5927\u5F53\u305F\u308A", tierWeight: 3 }
-  ];
+  var ABILITY_IDS = Object.keys(ABILITIES);
+  function abilityModifiers(abilities) {
+    const has = (id) => abilities.includes(id);
+    let declineMul = 1;
+    if (has("wiseMind")) declineMul *= 0.75;
+    if (has("youthSpring")) declineMul *= 0.7;
+    declineMul = Math.max(0.45, declineMul);
+    return {
+      dmgMul: (has("flameBlade") ? 1.14 : 1) * (has("poisonEdge") ? 1.09 : 1) * (has("berserkHeart") ? 1.22 : 1) * (has("dragonHeart") ? 1.1 : 1) * (has("ironWill") ? 1.08 : 1),
+      meleeMul: has("comboMaster") ? 1.16 : 1,
+      projectileMul: has("eagleEye") ? 1.45 : 1,
+      chargedMul: has("chargeMaster") ? 1.6 : 1,
+      takenMul: (has("ironWall") ? 0.78 : 1) * (has("berserkHeart") ? 1.1 : 1),
+      contactMul: (has("frostBrand") ? 0.86 : 1) * (has("swiftWind") ? 0.82 : 1) * (has("shadowStep") ? 0.88 : 1) * (has("glide") ? 0.95 : 1) * (has("doubleJump") ? 0.96 : 1) * (has("invincibleDash") ? 0.9 : 1),
+      mitigationAdd: has("stoneSkin") ? 0.08 : 0,
+      recoveryAdd: (has("regenBody") ? 45 : 0) + (has("vampireBlade") ? 35 : 0),
+      regenPerSec: has("regenBody") ? 1.2 : 0,
+      poolMul: (has("giantBody") ? 1.22 : 1) * (has("dragonHeart") ? 1.1 : 1) * (has("guardianLight") ? 1.12 : 1),
+      critAdd: (has("critical") ? 0.28 : 0) + (has("luckyStar") ? 0.14 : 0) + (has("thunderBlade") ? 0.1 : 0),
+      hitsPerSecMul: has("sprinterSoul") ? 1.12 : 1,
+      reviveFrac: has("phoenixHeart") ? 0.35 : 0,
+      declineMul,
+      coinMul: has("goldHand") ? 2 : 1
+    };
+  }
+  function rollAbilityLottery(hero, rng = Math.random) {
+    for (const id of ABILITY_IDS) {
+      if (hero.abilities.includes(id)) continue;
+      if (rng() < ABILITY_DROP_RATE) return id;
+    }
+    return null;
+  }
+  var STAT_KEYS = ["hp", "atk", "def", "spd", "jmp", "luck"];
   var HERO_PREFIXES = [
     "\u84BC\u7A7A\u306E",
     "\u75BE\u98A8\u306E",
@@ -787,8 +801,9 @@
     "\u661F\u306E\u5B50",
     "\u8987\u8005"
   ];
-  var AGE_LADDER = [15, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  var AGE_LADDER = [20, 30, 40, 50, 60, 70, 80, 90, 100];
   var MAX_STAGE = AGE_LADDER.length;
+  var PEAK_AGE = 20;
   function agingMultiplier(age) {
     if (age <= 20) return { stats: 1, luck: 1 };
     if (age <= 30) return { stats: 0.97, luck: 0.99 };
@@ -803,43 +818,108 @@
   function ageAfterClears(clears) {
     return AGE_LADDER[Math.min(Math.max(clears, 0), AGE_LADDER.length - 1)];
   }
-  function applyAgingStep(hero, fromAge, toAge) {
-    const from = agingMultiplier(fromAge);
-    const to = agingMultiplier(toAge);
-    const sRatio = to.stats / from.stats;
-    const lRatio = to.luck / from.luck;
-    const round = (v) => Math.max(1, Math.round(v));
-    const nextStats = {
-      hp: round(hero.stats.hp * sRatio),
-      atk: round(hero.stats.atk * sRatio),
-      spd: round(hero.stats.spd * sRatio),
-      jmp: round(hero.stats.jmp * sRatio),
-      luck: round(hero.stats.luck * lRatio)
-    };
-    return {
-      ...hero,
-      age: toAge,
-      stats: nextStats,
-      abilities: [...hero.abilities],
-      grade: computeHeroGrade(nextStats, hero.abilities)
-    };
-  }
   function stageMonsterScale(stageIndex) {
     const s = Math.max(1, stageIndex) - 1;
     return { hp: 1 + 0.18 * s, speed: 1 + 0.05 * s };
   }
   var DIFFICULTY_SETTINGS = {
-    1: { level: 1, jackpotP: 0.1, luckyP: 0.3, deltaMul: 1.3, monsterHpMul: 0.68, monsterDmgMul: 0.85 },
-    2: { level: 2, jackpotP: 0.09, luckyP: 0.27, deltaMul: 1.2, monsterHpMul: 0.7, monsterDmgMul: 0.92 },
-    3: { level: 3, jackpotP: 0.07, luckyP: 0.22, deltaMul: 1.1, monsterHpMul: 0.71, monsterDmgMul: 1 },
-    4: { level: 4, jackpotP: 0.055, luckyP: 0.18, deltaMul: 0.95, monsterHpMul: 1.05, monsterDmgMul: 1.08 },
-    5: { level: 5, jackpotP: 0.04, luckyP: 0.13, deltaMul: 0.85, monsterHpMul: 1.2, monsterDmgMul: 1.18 },
-    6: { level: 6, jackpotP: 0.025, luckyP: 0.09, deltaMul: 0.75, monsterHpMul: 1.65, monsterDmgMul: 1.38 }
+    1: { level: 1, jackpotP: 0.08, luckyP: 0.26, deltaMul: 1.1, monsterHpMul: 0.68, monsterDmgMul: 0.85 },
+    2: { level: 2, jackpotP: 0.075, luckyP: 0.25, deltaMul: 1.06, monsterHpMul: 0.7, monsterDmgMul: 0.92 },
+    3: { level: 3, jackpotP: 0.07, luckyP: 0.24, deltaMul: 1.02, monsterHpMul: 0.72, monsterDmgMul: 1 },
+    4: { level: 4, jackpotP: 0.065, luckyP: 0.23, deltaMul: 0.99, monsterHpMul: 0.745, monsterDmgMul: 1.08 },
+    5: { level: 5, jackpotP: 0.06, luckyP: 0.22, deltaMul: 0.96, monsterHpMul: 0.78, monsterDmgMul: 1.18 },
+    6: { level: 6, jackpotP: 0.055, luckyP: 0.21, deltaMul: 0.93, monsterHpMul: 0.83, monsterDmgMul: 1.38 }
   };
   var DEFAULT_DIFFICULTY = 3;
   function difficultyDef(level) {
     return DIFFICULTY_SETTINGS[Math.min(6, Math.max(1, Math.floor(level) || DEFAULT_DIFFICULTY))];
   }
+  var MONSTER_BASE = {
+    slime: { hp: 24, contactDamage: 18, speed: 85, flying: false, score: 100, coins: 1 },
+    bat: { hp: 28, contactDamage: 18, speed: 95, flying: true, score: 140, coins: 2 },
+    knight: { hp: 56, contactDamage: 18, speed: 75, flying: false, score: 250, coins: 4 }
+  };
+  function heroHitDamage(atk) {
+    return 14 + atk * 1.2;
+  }
+  var BOSS_BASE_HP = 2900;
+  var LINE_DAMAGE_FACTOR = 1.25;
+  var BOSS_TAKEN_DAMAGE = 34;
+  var BOSS_CONTACT_DAMAGE = 32;
+  var BOSS_BOLT_DAMAGE = 26;
+  var BOSS_SLAM_DAMAGE = 40;
+  var BOSS_ROSTER = [
+    { stage: 1, name: "\u30B9\u30E9\u30A4\u30E0\u30AD\u30F3\u30B0", kind: "slime", tint: 16638023, hpMul: 0.92, speedMul: 1, score: 1200, coins: 14 },
+    { stage: 2, name: "\u30B3\u30A6\u30E2\u30EA\u30AF\u30A4\u30FC\u30F3", kind: "bat", tint: 15772668, hpMul: 0.95, speedMul: 1.05, score: 1500, coins: 16 },
+    { stage: 3, name: "\u9ED2\u9244\u9A0E\u58EB\u30AC\u30EB\u30C9", kind: "knight", tint: 10466504, hpMul: 1.05, speedMul: 0.95, score: 1800, coins: 18 },
+    { stage: 4, name: "\u75BE\u98A8\u30B9\u30E9\u30A4\u30E0", kind: "slime", tint: 8246268, hpMul: 0.95, speedMul: 1.3, score: 2100, coins: 20 },
+    { stage: 5, name: "\u6BD2\u9727\u30D0\u30C3\u30C8", kind: "bat", tint: 8843180, hpMul: 1, speedMul: 1.1, score: 2400, coins: 22 },
+    { stage: 6, name: "\u91CD\u88C5\u56E3\u9577\u30D6\u30E9\u30E0", kind: "knight", tint: 16557477, hpMul: 1.1, speedMul: 0.9, score: 2700, coins: 24 },
+    { stage: 7, name: "\u708E\u5E1D\u30B9\u30E9\u30A4\u30E0", kind: "slime", tint: 16486972, hpMul: 1.05, speedMul: 1.15, score: 3e3, coins: 26 },
+    { stage: 8, name: "\u5D50\u5E1D\u30D0\u30C3\u30C8", kind: "bat", tint: 10859772, hpMul: 1.08, speedMul: 1.25, score: 3400, coins: 28 },
+    { stage: 9, name: "\u9B54\u9A0E\u58EB\u30A2\u30FC\u30AC\u30B9", kind: "knight", tint: 12891645, hpMul: 1.15, speedMul: 1.05, score: 4e3, coins: 34 }
+  ];
+  function bossForStage(stageIndex) {
+    const s = Math.min(MAX_STAGE, Math.max(1, Math.floor(stageIndex) || 1));
+    return BOSS_ROSTER[s - 1];
+  }
+  function bossStageScale(stageIndex) {
+    return 1 + 0.05 * (Math.max(1, stageIndex) - 1);
+  }
+  function bossMaxHp(stageIndex, difficulty) {
+    const boss = bossForStage(stageIndex);
+    return Math.round(
+      BOSS_BASE_HP * boss.hpMul * bossStageScale(stageIndex) * difficultyDef(difficulty).monsterHpMul
+    );
+  }
+  function hitsAllowedForStage(stageIndex) {
+    const s = Math.max(1, stageIndex) - 1;
+    return 24 + Math.round(0.62 * s * s);
+  }
+  function expectedBossHits(stageIndex) {
+    return 8 + Math.round((Math.max(1, stageIndex) - 1) * 0.55);
+  }
+  function bossPhaseFor(hpFrac) {
+    if (hpFrac <= 0.33) return 3;
+    if (hpFrac <= 0.66) return 2;
+    return 1;
+  }
+  function bossPatternsForPhase(phase) {
+    if (phase === 1) return ["chase", "swipe", "charge"];
+    if (phase === 2) return ["chase", "swipe", "charge", "jumpSlam", "barrage"];
+    return ["chase", "swipe", "charge", "jumpSlam", "barrage"];
+  }
+  function chooseBossPattern(phase, distX, rng = Math.random) {
+    const weights = {
+      chase: 22,
+      swipe: distX <= 210 ? 40 : 2,
+      charge: distX > 320 ? 34 : 12,
+      jumpSlam: phase >= 2 ? distX > 140 && distX < 620 ? 24 : 8 : 0,
+      barrage: phase >= 3 ? 30 : phase === 2 ? 13 : 0
+    };
+    let total = 0;
+    for (const p of bossPatternsForPhase(phase)) total += weights[p];
+    let r = rng() * total;
+    for (const p of bossPatternsForPhase(phase)) {
+      r -= weights[p];
+      if (r <= 0) return p;
+    }
+    return "chase";
+  }
+  function heroMitigation(stats) {
+    return Math.min(0.55, stats.hp * 11e-4 + stats.def * 32e-4);
+  }
+  var ARENA_BOOSTER_HEAL = 65;
+  function enduranceOk(stats, stageIndex, difficulty) {
+    const def = difficultyDef(difficulty);
+    const pool = 60 + stats.hp * 1.6 + ARENA_BOOSTER_HEAL;
+    const dmg = Math.max(
+      4,
+      Math.round(BOSS_TAKEN_DAMAGE * def.monsterDmgMul * (1 - heroMitigation(stats)))
+    );
+    return pool >= expectedBossHits(stageIndex) * dmg;
+  }
+  var DEF_RAY_RATIO = 0.34;
   function stageForAge(age) {
     const idx = AGE_LADDER.indexOf(age);
     if (idx >= 0) return idx + 1;
@@ -850,66 +930,33 @@
     return best + 1;
   }
   function requiredStatsForAge(age, difficulty = DEFAULT_DIFFICULTY) {
-    const def = difficultyDef(difficulty);
     const stage = stageForAge(age);
-    const knightHp = 56 * stageMonsterScale(stage).hp * def.monsterHpMul;
-    const maxHits = stage >= 5 ? 3 : 4;
-    const atk = Math.max(2, Math.ceil((knightHp / maxHits - 14) / 1.2));
-    const hits = 5 + Math.ceil(stage / 2);
-    const dmgPerHit = 18 * def.monsterDmgMul;
-    let hp = 1;
-    for (; hp < 1e3; hp++) {
-      const pool = 60 + hp * 1.6 + 80;
-      const mitigated = Math.max(4, Math.round(dmgPerHit * (1 - Math.min(0.4, hp * 22e-4))));
-      if (pool >= hits * mitigated) break;
-    }
-    return { atk, hp };
-  }
-  var MONSTER_BASE = {
-    slime: { hp: 24, contactDamage: 18, speed: 85, flying: false, score: 100, coins: 1 },
-    bat: { hp: 28, contactDamage: 18, speed: 95, flying: true, score: 140, coins: 2 },
-    knight: { hp: 56, contactDamage: 18, speed: 75, flying: false, score: 250, coins: 4 }
-  };
-  function heroHitDamage(atk) {
-    return 14 + atk * 1.2;
-  }
-  function monsterMaxHp(kind, stageIndex, difficulty) {
-    return Math.round(
-      MONSTER_BASE[kind].hp * stageMonsterScale(stageIndex).hp * difficultyDef(difficulty).monsterHpMul
+    const bossHp = bossMaxHp(stage, difficulty);
+    const atk = Math.max(
+      2,
+      Math.ceil((bossHp / hitsAllowedForStage(stage) / LINE_DAMAGE_FACTOR - 14) / 1.2)
     );
-  }
-  var ARENA_MAX_CONCURRENT = 4;
-  function stageEnemyPlan(stageIndex) {
-    const s = Math.min(MAX_STAGE, Math.max(1, Math.floor(stageIndex) || 1));
-    const slimes = 3 + Math.floor(s / 3);
-    const bats = Math.floor((s + 1) / 2);
-    const knights = 1 + Math.floor((s - 1) / 2);
-    const plan = [];
-    const pools = [
-      ...Array(slimes).fill("slime"),
-      ...Array(bats).fill("bat"),
-      ...Array(knights).fill("knight")
-    ];
-    const order = ["knight", "slime", "bat", "slime", "knight", "bat", "slime"];
-    let oi = 0;
-    while (pools.length > 0) {
-      const want = order[oi % order.length];
-      oi++;
-      const idx = pools.indexOf(want);
-      if (idx >= 0) {
-        plan.push(pools.splice(idx, 1)[0]);
-      } else {
-        plan.push(pools.shift());
-      }
+    let hp = 1;
+    for (; hp < 2e3; hp++) {
+      const stats = {
+        hp,
+        atk: 0,
+        def: Math.ceil(hp * DEF_RAY_RATIO),
+        spd: 0,
+        jmp: 0,
+        luck: 0
+      };
+      if (enduranceOk(stats, stage, difficulty)) break;
     }
-    return plan;
+    return { atk, hp, def: Math.ceil(hp * DEF_RAY_RATIO) };
   }
   function statShares(stats) {
-    const total = Math.max(1, stats.atk + stats.spd + stats.hp + stats.jmp);
+    const total = Math.max(1, stats.atk + stats.spd + stats.hp + stats.def + stats.jmp);
     return {
       atk: stats.atk / total,
       spd: stats.spd / total,
       hp: stats.hp / total,
+      def: stats.def / total,
       jmp: stats.jmp / total
     };
   }
@@ -940,7 +987,7 @@
       seekBooster: 0
     };
     if (inMelee && p.onGround) {
-      scores.melee = 52 + share.atk * 60 + share.hp * 26 + (tough ? 14 : 0) - (lowHp ? 22 : 0);
+      scores.melee = 52 + share.atk * 60 + share.hp * 26 + share.def * 20 + (tough ? 14 : 0) - (lowHp ? 22 : 0);
     }
     if (p.projectileReady && (inMid || dist > 430 || flying)) {
       scores.projectile = 40 + share.spd * 42 + (flying ? 26 : 0) + (lowHp ? 20 : 0) + (fast ? 10 : 0) - (inMelee ? 26 : 0);
@@ -976,12 +1023,13 @@
     return best;
   }
   function luckShare(stats) {
-    const total = Math.max(1, stats.atk + stats.spd + stats.hp + stats.jmp + stats.luck);
+    const total = Math.max(1, stats.atk + stats.spd + stats.hp + stats.def + stats.jmp + stats.luck);
     return stats.luck / total;
   }
   function shouldRecoverFromStuck(input) {
     return input.enemiesAlive > 0 && !input.busy && input.elapsedSec >= 2.5 && input.movedPx < 6;
   }
+  var FIXED_STEP_SEC = 1 / 60;
   function summarizeBatch(before, after, results) {
     const gained = after.abilities.filter((id) => !before.abilities.includes(id));
     return {
@@ -989,6 +1037,7 @@
       statGains: {
         hp: after.stats.hp - before.stats.hp,
         atk: after.stats.atk - before.stats.atk,
+        def: after.stats.def - before.stats.def,
         spd: after.stats.spd - before.stats.spd,
         jmp: after.stats.jmp - before.stats.jmp,
         luck: after.stats.luck - before.stats.luck
@@ -1009,10 +1058,11 @@
       name: generateHeroName(),
       age: 1,
       stats: {
-        hp: 32,
-        atk: 9,
-        spd: 10,
-        jmp: 10,
+        hp: 30,
+        atk: 8,
+        def: 6,
+        spd: 9,
+        jmp: 9,
         luck: 6
       },
       abilities: [],
@@ -1024,90 +1074,79 @@
     };
   }
   function computeHeroGrade(stats, abilities) {
-    const total = stats.hp * 0.6 + stats.atk * 2.1 + stats.spd * 1.9 + stats.jmp * 1.9 + stats.luck * 1.6 + abilities.length * 32;
-    if (total >= 340) return "SSR";
-    if (total >= 285) return "SS";
-    if (total >= 240) return "S";
-    if (total >= 200) return "A";
-    if (total >= 165) return "B";
+    const total = stats.hp * 0.55 + stats.atk * 2 + stats.def * 1.7 + stats.spd * 1.8 + stats.jmp * 1.8 + stats.luck * 1.5 + abilities.length * 32;
+    if (total >= 470) return "SSR";
+    if (total >= 415) return "SS";
+    if (total >= 360) return "S";
+    if (total >= 300) return "A";
+    if (total >= 240) return "B";
     return "C";
   }
   function pickRandom(arr) {
     return arr[Math.floor(Math.random() * arr.length)];
   }
-  var STAT_SYMBOLS = SLOT_SYMBOLS.filter((s) => s.stat !== void 0);
-  function rollOneYear(hero, difficulty = DEFAULT_DIFFICULTY) {
+  function rollRange(range, rng) {
+    return range[0] + Math.floor(rng() * (range[1] - range[0] + 1));
+  }
+  var GROWTH_RANGES = {
+    normal: {
+      hp: [2, 5],
+      atk: [0, 2],
+      def: [0, 2],
+      spd: [0, 2],
+      jmp: [0, 2],
+      luck: [0, 1]
+    },
+    lucky: {
+      hp: [5, 9],
+      atk: [1, 3],
+      def: [1, 3],
+      spd: [1, 3],
+      jmp: [1, 3],
+      luck: [1, 2]
+    },
+    jackpot: {
+      hp: [9, 15],
+      atk: [3, 5],
+      def: [3, 5],
+      spd: [3, 5],
+      jmp: [3, 5],
+      luck: [2, 4]
+    }
+  };
+  var FOCUS_BONUS = {
+    normal: { hp: 3, atk: 2, def: 2, spd: 2, jmp: 2, luck: 1 },
+    lucky: { hp: 6, atk: 3, def: 3, spd: 3, jmp: 3, luck: 2 },
+    jackpot: { hp: 4, atk: 2, def: 2, spd: 2, jmp: 2, luck: 2 }
+  };
+  function rollOneYear(hero, difficulty = DEFAULT_DIFFICULTY, rng = Math.random) {
     const def = difficultyDef(difficulty);
-    const nextAge = Math.min(15, hero.age + 1);
+    const nextAge = Math.min(PEAK_AGE, hero.age + 1);
     const luckBonus = Math.min(0.05, hero.stats.luck * 8e-4);
-    const r = Math.random();
+    const r = rng();
     let tier = "normal";
     if (r < def.jackpotP + luckBonus * 0.4) {
       tier = "jackpot";
     } else if (r < def.jackpotP + def.luckyP + luckBonus) {
       tier = "lucky";
     }
-    const deltas = { hp: 2, atk: 1, spd: 1, jmp: 1, luck: 1 };
-    let reels;
-    let newAbility;
-    if (tier === "jackpot") {
-      const crown = SLOT_SYMBOLS.find((s) => s.id === "crown");
-      reels = [crown, crown, crown];
-      deltas.hp += 14 + Math.floor(Math.random() * 10);
-      deltas.atk += 4 + Math.floor(Math.random() * 4);
-      deltas.spd += 4 + Math.floor(Math.random() * 4);
-      deltas.jmp += 4 + Math.floor(Math.random() * 4);
-      deltas.luck += 4 + Math.floor(Math.random() * 4);
-      const remaining = Object.keys(ABILITIES).filter(
-        (id) => !hero.abilities.includes(id)
-      );
-      if (remaining.length > 0) {
-        const picked = pickRandom(remaining);
-        newAbility = ABILITIES[picked];
-      } else {
-        deltas.hp += 12;
-        deltas.atk += 4;
-        deltas.spd += 3;
-        deltas.jmp += 3;
-      }
-    } else if (tier === "lucky") {
-      const star = SLOT_SYMBOLS.find((s) => s.id === "star");
-      const focusSym = pickRandom(STAT_SYMBOLS);
-      reels = [star, focusSym, star];
-      const focus = focusSym.stat;
-      deltas.hp += 9 + Math.floor(Math.random() * 6);
-      deltas.atk += 2 + Math.floor(Math.random() * 3);
-      deltas.spd += 2 + Math.floor(Math.random() * 3);
-      deltas.jmp += 2 + Math.floor(Math.random() * 3);
-      deltas.luck += 2 + Math.floor(Math.random() * 3);
-      if (focus === "hp") deltas.hp += 12;
-      else deltas[focus] += 4;
-    } else {
-      const s1 = pickRandom(STAT_SYMBOLS);
-      const s2 = pickRandom(STAT_SYMBOLS);
-      const s3 = pickRandom(STAT_SYMBOLS);
-      reels = [s1, s2, s3];
-      for (const sym of reels) {
-        const k = sym.stat;
-        if (k === "hp") deltas.hp += 4 + Math.floor(Math.random() * 4);
-        else deltas[k] += 1 + Math.floor(Math.random() * 2);
-      }
-      if (s1.id === s2.id && s2.id === s3.id && s1.stat) {
-        if (s1.stat === "hp") deltas.hp += 8;
-        else deltas[s1.stat] += 3;
-      }
+    const ranges = GROWTH_RANGES[tier];
+    const focus = pickRandom(STAT_KEYS);
+    const deltas = { hp: 0, atk: 0, def: 0, spd: 0, jmp: 0, luck: 0 };
+    for (const k of STAT_KEYS) {
+      deltas[k] = rollRange(ranges[k], rng) + (k === focus ? FOCUS_BONUS[tier][k] : 0);
     }
     if (def.deltaMul !== 1) {
-      const scale = (v) => Math.max(1, Math.round(v * def.deltaMul));
-      deltas.hp = scale(deltas.hp);
-      deltas.atk = scale(deltas.atk);
-      deltas.spd = scale(deltas.spd);
-      deltas.jmp = scale(deltas.jmp);
-      deltas.luck = scale(deltas.luck);
+      for (const k of STAT_KEYS) {
+        deltas[k] = Math.max(k === "hp" ? 1 : 0, Math.round(deltas[k] * def.deltaMul));
+      }
     }
+    const gainedId = rollAbilityLottery(hero, rng);
+    const newAbility = gainedId ? ABILITIES[gainedId] : void 0;
     const nextStats = {
       hp: hero.stats.hp + deltas.hp,
       atk: hero.stats.atk + deltas.atk,
+      def: hero.stats.def + deltas.def,
       spd: hero.stats.spd + deltas.spd,
       jmp: hero.stats.jmp + deltas.jmp,
       luck: hero.stats.luck + deltas.luck
@@ -1126,14 +1165,76 @@
     if (tier === "lucky") {
       headline = `\u5F53\u305F\u308A\uFF01 ${nextAge}\u6B73\u3067\u80FD\u529B\u304C\u5927\u304D\u304F\u4F38\u3073\u305F`;
     } else if (tier === "jackpot") {
-      headline = newAbility ? `\u5927\u5F53\u305F\u308A\uFF01\uFF01 \u7279\u6B8A\u80FD\u529B\u300C${newAbility.name}\u300D\u3092\u899A\u9192\uFF01` : `\u5927\u5F53\u305F\u308A\uFF01\uFF01 \u5168\u80FD\u529B\u304C\u5927\u304D\u304F\u6025\u6210\u9577\uFF01`;
+      headline = `\u5927\u5F53\u305F\u308A\uFF01\uFF01 ${nextAge}\u6B73\u3067\u5168\u80FD\u529B\u304C\u5927\u304D\u304F\u6025\u6210\u9577\uFF01`;
+    }
+    if (newAbility) {
+      headline = `\u7279\u6B8A\u80FD\u529B\u300C${newAbility.name}\u300D\u304C\u767A\u73FE\u3057\u305F\uFF01\uFF01`;
     }
     return {
       hero: updatedHero,
       result: {
         age: nextAge,
         tier,
-        reels,
+        values: { ...deltas },
+        statDeltas: deltas,
+        newAbility,
+        headline
+      }
+    };
+  }
+  var DECLINE_WEIGHTS = {
+    hp: 0.9,
+    atk: 1,
+    def: 1,
+    spd: 1.15,
+    jmp: 1.1,
+    luck: 1
+    // luck uses the luck ratio instead of the stats ratio
+  };
+  function rollDeclineYear(hero, fromAge, toAge, rng = Math.random) {
+    const from = agingMultiplier(fromAge);
+    const to = agingMultiplier(toAge);
+    const statsRatio = to.stats / from.stats;
+    const luckRatio = to.luck / from.luck;
+    const mods = abilityModifiers(hero.abilities);
+    const deltas = { hp: 0, atk: 0, def: 0, spd: 0, jmp: 0, luck: 0 };
+    for (const k of STAT_KEYS) {
+      const ratio = k === "luck" ? luckRatio : statsRatio;
+      const base = hero.stats[k] * (1 - ratio) * DECLINE_WEIGHTS[k];
+      const loss = Math.round(base * (0.5 + rng() * 0.95) * mods.declineMul);
+      deltas[k] = -Math.min(hero.stats[k] - 1, Math.max(0, loss));
+    }
+    const gainedId = rollAbilityLottery(hero, rng);
+    const newAbility = gainedId ? ABILITIES[gainedId] : void 0;
+    const nextStats = {
+      hp: hero.stats.hp + deltas.hp,
+      atk: hero.stats.atk + deltas.atk,
+      def: hero.stats.def + deltas.def,
+      spd: hero.stats.spd + deltas.spd,
+      jmp: hero.stats.jmp + deltas.jmp,
+      luck: hero.stats.luck + deltas.luck
+    };
+    const nextAbilities = newAbility ? [...hero.abilities, newAbility.id] : [...hero.abilities];
+    const updatedHero = {
+      ...hero,
+      age: toAge,
+      stats: nextStats,
+      abilities: nextAbilities,
+      grade: computeHeroGrade(nextStats, nextAbilities)
+    };
+    const totalLoss = STAT_KEYS.reduce((sum, k) => sum + Math.abs(deltas[k]), 0);
+    let headline = `${toAge}\u6B73\u306B\u306A\u3063\u305F\u3002\u8870\u3048\u304C\u5FCD\u3073\u5BC4\u308B`;
+    if (totalLoss >= 60) headline = `${toAge}\u6B73\u2026\u5927\u304D\u306A\u8870\u3048\u304C\u8972\u3063\u305F`;
+    else if (totalLoss <= 18) headline = `${toAge}\u6B73\u306B\u306A\u3063\u305F\u3002\u307E\u3060\u307E\u3060\u8E0F\u3093\u5F35\u3063\u3066\u3044\u308B`;
+    if (newAbility) {
+      headline = `\u8870\u3048\u306E\u4E2D\u3067\u3001\u7279\u6B8A\u80FD\u529B\u300C${newAbility.name}\u300D\u304C\u767A\u73FE\u3057\u305F\uFF01\uFF01`;
+    }
+    return {
+      hero: updatedHero,
+      result: {
+        age: toAge,
+        tier: newAbility ? "jackpot" : "normal",
+        values: { ...deltas },
         statDeltas: deltas,
         newAbility,
         headline
@@ -1146,14 +1247,10 @@
   var WORLD_HEIGHT = 920;
   var GROUND_Y = 740;
   var GRAVITY = 1350;
-  var FIXED_STEP_SEC = 1 / 60;
-  var ARENA_PLATFORMS = [
-    { x: 430, y: 628, scale: 0.56 },
-    { x: 1240, y: 628, scale: 0.56 }
-  ];
+  var FIXED_STEP_SEC2 = 1 / 60;
   var ARENA_BOOSTERS = [
-    [430, 545],
-    [1240, 545]
+    [430, GROUND_Y - 72],
+    [1240, GROUND_Y - 72]
   ];
   var STAGE_THEMES = [
     { sky: 16777215, hills: 16777215, ground: 16777215 },
@@ -1172,10 +1269,8 @@
     // 7 夜
     { sky: 5070740, hills: 3820152, ground: 6255440 },
     // 8 深夜
-    { sky: 6124715, hills: 4610442, ground: 7176537 },
-    // 9 未明
     { sky: 16763299, hills: 15772030, ground: 16111536 }
-    // 10 夜明け
+    // 9 夜明け
   ];
   function stageTheme(stageIndex) {
     return STAGE_THEMES[(Math.max(1, stageIndex) - 1) % STAGE_THEMES.length];
@@ -1203,6 +1298,8 @@
   var ActionScene = class extends phaser_shim_default.Scene {
     constructor() {
       super("ActionScene");
+      this.bossSprite = null;
+      this.boss = null;
       this.runtime = {
         hp: 100,
         maxHp: 100,
@@ -1210,7 +1307,9 @@
         defeated: 0,
         score: 0,
         progress: 0,
-        totalFoes: 0,
+        bossHp: 0,
+        bossMaxHp: 0,
+        bossName: "",
         timeSec: 0,
         stage: 1,
         speed: 1
@@ -1233,14 +1332,9 @@
       this.speedMultiplier = 1;
       this.inExtraStep = false;
       this.difficulty = 3;
-      // Arena battle state
-      this.spawnQueue = [];
-      this.totalFoes = 0;
-      this.spawnTimer = 0;
       // AI state
       this.aiAction = "approach";
       this.aiTimer = 0;
-      // time the current action has been running
       this.decisionTimer = 0;
       this.comboStep = 0;
       this.comboResetTimer = 0;
@@ -1249,26 +1343,28 @@
       this.chargeCd = 0;
       this.waveCd = 0;
       this.chargePhase = 0;
-      // >0 while charging the big move
       this.lungeTimer = 0;
-      // >0 during a dash attack
       this.lungeHitSet = /* @__PURE__ */ new Set();
       this.airSlashUsed = false;
       this.stepBackTimer = 0;
-      // hit-and-away step after a combo (SPD heroes)
       this.lastHurtAt = -99;
       this.announcedMoves = /* @__PURE__ */ new Set();
+      this.currentMeleeMove = "melee1";
       // Unstick safeguard anchors
       this.anchorPos = { x: 0, y: 0 };
       this.anchorTime = 0;
-      this.currentMeleeMove = "melee1";
+      // Ability runtime state
+      this.reviveUsed = false;
+      this.regenAcc = 0;
+      // Defeat sequence (the fall must read as a fall, not a cut to menu)
+      this.defeatTimer = -1;
     }
     init(data) {
       const fallbackHero = {
         id: "default_hero",
         name: "\u898B\u7FD2\u3044\u52C7\u8005",
-        age: 15,
-        stats: { hp: 80, atk: 24, spd: 22, jmp: 22, luck: 16 },
+        age: 20,
+        stats: { hp: 80, atk: 24, def: 18, spd: 22, jmp: 22, luck: 16 },
         abilities: [],
         grade: "B",
         rebirths: 0,
@@ -1282,6 +1378,7 @@
         stats: { ...sourceHero.stats },
         abilities: [...sourceHero.abilities]
       };
+      this.mods = abilityModifiers(this.hero.abilities);
       this.callbacks = data?.callbacks ?? {
         onHudUpdate: () => {
         },
@@ -1290,14 +1387,14 @@
         onGameOver: () => {
         }
       };
-      this.stageIndex = Math.max(1, Math.min(10, data?.stageIndex ?? 1));
+      this.stageIndex = Math.max(1, Math.min(9, data?.stageIndex ?? 1));
       this.autoPlay = data?.autoPlay ?? true;
       this.speedMultiplier = [1, 2, 3].includes(data?.speed ?? 1) ? data?.speed : 1;
       this.inExtraStep = false;
       this.difficulty = Math.min(6, Math.max(1, Math.floor(data?.difficulty ?? 3)));
-      const maxHp = Math.round(60 + this.hero.stats.hp * 1.6);
-      this.spawnQueue = stageEnemyPlan(this.stageIndex);
-      this.totalFoes = this.spawnQueue.length;
+      const bossDef = bossForStage(this.stageIndex);
+      const bHp = bossMaxHp(this.stageIndex, this.difficulty);
+      const maxHp = Math.round((60 + this.hero.stats.hp * 1.6) * this.mods.poolMul);
       this.runtime = {
         hp: maxHp,
         maxHp,
@@ -1305,7 +1402,9 @@
         defeated: 0,
         score: 0,
         progress: 0,
-        totalFoes: this.totalFoes,
+        bossHp: bHp,
+        bossMaxHp: bHp,
+        bossName: bossDef.name,
         timeSec: 0,
         stage: this.stageIndex,
         speed: this.speedMultiplier
@@ -1323,7 +1422,6 @@
       this.finished = false;
       this.paused = false;
       this.hudSyncTimer = 0;
-      this.spawnTimer = 0;
       this.aiAction = "approach";
       this.aiTimer = 0;
       this.decisionTimer = 0;
@@ -1340,23 +1438,32 @@
       this.stepBackTimer = 0;
       this.lastHurtAt = -99;
       this.announcedMoves.clear();
+      this.currentMeleeMove = "melee1";
       this.anchorPos = { x: 220, y: GROUND_Y - 12 };
       this.anchorTime = 0;
+      this.reviveUsed = false;
+      this.regenAcc = 0;
+      this.defeatTimer = -1;
+      this.boss = null;
+      this.bossSprite = null;
     }
     create() {
       ensureMeadowTextures(this);
       this.backdrop = createMeadowBackdrop(this);
+      this.time.timeScale = this.speedMultiplier;
+      this.tweens.timeScale = this.speedMultiplier;
       this.physics.world.setBounds(0, 0, ARENA_WIDTH, WORLD_HEIGHT);
       this.physics.world.gravity.y = GRAVITY;
       this.platforms = this.physics.add.staticGroup();
-      this.monsters = this.physics.add.group();
       this.coins = this.physics.add.group({ allowGravity: false });
       this.boosters = this.physics.add.group({ allowGravity: false });
       this.bolts = this.physics.add.group({ allowGravity: false });
+      this.bossBolts = this.physics.add.group({ allowGravity: false });
       this.waves = this.physics.add.group({ allowGravity: false });
       this.hpBars = this.add.graphics().setDepth(40);
       this.buildStage();
       this.createPlayer();
+      this.spawnBoss();
       this.setupInputs();
       this.setupCollisions();
       this.setupCamera();
@@ -1382,14 +1489,6 @@
       const col = this.add.zone(ARENA_WIDTH / 2, GROUND_Y + 40, ARENA_WIDTH, 80);
       this.physics.add.existing(col, true);
       this.platforms.add(col);
-      for (const p of ARENA_PLATFORMS) {
-        const plat = this.platforms.create(p.x, p.y, "platform_block");
-        plat.setScale(p.scale).setDepth(1);
-        plat.refreshBody();
-        const body = plat.body;
-        body.setSize(366 * p.scale, 56 * p.scale);
-        body.setOffset(73 * p.scale, 46 * p.scale);
-      }
       for (const [bx, by] of ARENA_BOOSTERS) {
         const b = this.boosters.create(bx, by, "booster_golden");
         b.setScale(0.19).setDepth(6);
@@ -1409,54 +1508,76 @@
     spawnCoin(x, y) {
       const c = this.coins.create(x, y, "coin_spin");
       c.setScale(0.145).setDepth(6);
+      c.anims.timeScale = this.speedMultiplier;
       c.play("coin_spin_anim");
       const body = c.body;
       body.setSize(180, 180);
       body.setOffset(38, 38);
       return c;
     }
-    spawnMonster(kind, x, y) {
+    // The boss reuses the regular monsters' sprite sheets, scaled up and
+    // tinted per the roster entry — same animation frames, much bigger
+    // body. Frame-local body sizes match the regular monsters', so the
+    // physics footprint scales with the sprite.
+    spawnBoss() {
+      const def = bossForStage(this.stageIndex);
+      const kind = def.kind;
       const tex = kind === "slime" ? "monster_slime_walk" : kind === "bat" ? "monster_bat_fly" : "monster_knight_walk";
       const anim = kind === "slime" ? "slime_walk" : kind === "bat" ? "bat_fly" : "knight_walk";
-      const sprite = this.monsters.create(x, y, tex);
+      const x = 1330;
+      const y = kind === "bat" ? 430 : GROUND_Y;
+      const sprite = this.physics.add.sprite(x, y, tex);
       sprite.setDepth(8);
       const body = sprite.body;
+      let centerOffY = 100;
       if (kind === "slime") {
-        sprite.setOrigin(0.5, 1).setScale(0.28);
+        sprite.setOrigin(0.5, 1).setScale(0.62);
         body.setSize(200, 180, false);
         body.setOffset(156, 326);
+        centerOffY = 120;
       } else if (kind === "bat") {
-        sprite.setOrigin(0.5, 0.5).setScale(0.32);
+        sprite.setOrigin(0.5, 0.5).setScale(0.7);
         body.setAllowGravity(false);
         body.setSize(180, 150, false);
         body.setOffset(166, 175);
+        centerOffY = 0;
       } else {
-        sprite.setOrigin(0.5, 1).setScale(0.33);
+        sprite.setOrigin(0.5, 1).setScale(0.78);
         body.setSize(190, 220, false);
         body.setOffset(160, 286);
+        centerOffY = 150;
       }
+      sprite.setTint(def.tint);
+      sprite.anims.timeScale = this.speedMultiplier;
       sprite.play(anim);
+      sprite.setCollideWorldBounds(true);
       const scale = stageMonsterScale(this.stageIndex);
-      const data = {
+      const baseScale = kind === "slime" ? 0.62 : kind === "bat" ? 0.7 : 0.78;
+      this.boss = {
+        def,
         kind,
-        hp: monsterMaxHp(kind, this.stageIndex, this.difficulty),
-        maxHp: monsterMaxHp(kind, this.stageIndex, this.difficulty),
-        speed: Math.round(MONSTER_BASE[kind].speed * scale.speed),
-        baseY: y,
-        phase: Math.random() * Math.PI * 2,
-        rewardScore: MONSTER_BASE[kind].score,
-        rewardCoins: MONSTER_BASE[kind].coins,
+        hp: this.runtime.bossMaxHp,
+        maxHp: this.runtime.bossMaxHp,
+        speed: Math.round(MONSTER_BASE[kind].speed * scale.speed * def.speedMul),
+        phase: 1,
+        state: "chase",
+        stateT: 0,
+        cooldown: 1.2,
         hurtTimer: 0,
-        swoopTimer: 1.6 + Math.random() * 1.8,
-        swooping: 0,
-        lastHitBy: "melee1"
+        barrageLeft: 0,
+        barrageT: 0,
+        slammed: false,
+        enraged: false,
+        centerOffY,
+        baseScale
       };
-      sprite.setData("monster", data);
-      spawnConfettiBurst(this, x, y - 30, 6, 20, 1);
+      this.bossSprite = sprite;
+      spawnConfettiBurst(this, x, y - centerOffY, 10, 20, 1);
+      this.spawnPopup(x, y - centerOffY - 130, `${def.name} \u3042\u3089\u308F\u308B\uFF01`, "#ffd166", "27px");
     }
-    // Age appearance sets (2026-12-05): the hero's look changes with age —
-    // 15-30 base, 40-60 '_m', 70-100 '_o'. All sets share the same frame
-    // geometry, so sprite size and the physics body never change with age.
+    // Age appearance sets: the hero's look changes with age — 20-30 base,
+    // 40-60 '_m', 70-100 '_o'. All sets share the same frame geometry, so
+    // sprite size and the physics body never change with age.
     ageSuffix() {
       if (this.hero.age >= 70) return "_o";
       if (this.hero.age >= 40) return "_m";
@@ -1495,15 +1616,17 @@
     }
     setupCollisions() {
       this.physics.add.collider(this.player, this.platforms);
-      this.physics.add.collider(this.monsters, this.platforms);
+      if (this.bossSprite) {
+        this.physics.add.collider(this.bossSprite, this.platforms);
+      }
       this.physics.add.overlap(this.player, this.coins, (_p, cObj) => {
         const coin = cObj;
         if (!coin.active) return;
         coin.destroy();
         audio.playSfx("coin", 0.45);
         this.runtime.coins += 1;
-        this.runtime.score += 50;
-        this.spawnPopup(coin.x, coin.y - 16, "+50", "#ffe066");
+        this.runtime.score += 50 * this.mods.coinMul;
+        this.spawnPopup(coin.x, coin.y - 16, `+${50 * this.mods.coinMul}`, "#ffe066");
       });
       this.physics.add.overlap(this.player, this.boosters, (_p, bObj) => {
         const booster = bObj;
@@ -1512,50 +1635,59 @@
         audio.playSfx("booster", 0.55);
         this.applyGoldenBooster(booster.x, booster.y);
       });
-      this.physics.add.overlap(this.player, this.monsters, (_p, mObj) => {
-        const monster = mObj;
-        if (!monster.active) return;
-        const pBody = this.player.body;
-        if (this.lungeTimer > 0 && this.hero.abilities.includes("invincibleDash")) {
-          if (!this.lungeHitSet.has(monster)) {
-            this.lungeHitSet.add(monster);
-            const { dmg } = this.computeDamage(MOVE_FACTOR.dashAttack);
-            this.damageMonster(monster, dmg, "dashAttack");
+      if (this.bossSprite) {
+        this.physics.add.overlap(this.player, this.bossSprite, (_p, bObj) => {
+          const bossSprite = bObj;
+          if (!bossSprite.active || !this.boss || this.finished) return;
+          const pBody = this.player.body;
+          if (this.lungeTimer > 0 && this.hero.abilities.includes("invincibleDash")) {
+            if (!this.lungeHitSet.has(bossSprite)) {
+              this.lungeHitSet.add(bossSprite);
+              const { dmg } = this.computeDamage(MOVE_FACTOR.dashAttack, "dashAttack");
+              this.damageBoss(dmg, "dashAttack");
+            }
+            return;
           }
-          return;
-        }
-        const mBody = monster.body;
-        if (pBody.velocity.y > 90 && pBody.bottom <= mBody.top + 28) {
-          pBody.setVelocityY(-460);
-          const { dmg } = this.computeDamage(0.9);
-          this.damageMonster(monster, dmg, "stomp");
-          return;
-        }
-        this.hurtPlayer(MONSTER_BASE.slime.contactDamage, monster.x);
-      });
-      this.physics.add.overlap(this.bolts, this.monsters, (bObj, mObj) => {
+          const bBody = bossSprite.body;
+          if (this.boss.kind !== "bat" && pBody.velocity.y > 90 && pBody.bottom <= bBody.top + 30) {
+            pBody.setVelocityY(-460);
+            const { dmg } = this.computeDamage(0.9, "melee1");
+            this.damageBoss(dmg, "stomp");
+            return;
+          }
+          this.hurtPlayer(BOSS_CONTACT_DAMAGE, bossSprite.x, { contact: true });
+        });
+      }
+      this.physics.add.overlap(this.bolts, this.bossSprite ?? [], (bObj) => {
         const bolt = bObj;
-        const monster = mObj;
-        if (!bolt.active || !monster.active) return;
-        const { dmg } = this.computeDamage(MOVE_FACTOR.projectile);
-        this.damageMonster(monster, dmg, "projectile");
-        this.spawnSparks(monster.x, monster.y - 40, 3718648, 4, 130);
+        if (!bolt.active || !this.boss) return;
+        const { dmg } = this.computeDamage(MOVE_FACTOR.projectile, "projectile");
+        this.damageBoss(dmg, "projectile");
+        if (this.bossSprite) {
+          this.spawnSparks(this.bossSprite.x, this.bossSprite.y - this.boss.centerOffY, 3718648, 4, 130);
+        }
         bolt.destroy();
       });
       this.physics.add.overlap(this.bolts, this.platforms, (bObj) => {
         const bolt = bObj;
         if (bolt.active) bolt.destroy();
       });
-      this.physics.add.overlap(this.waves, this.monsters, (wObj, mObj) => {
+      this.physics.add.overlap(this.waves, this.bossSprite ?? [], (wObj) => {
         const wave = wObj;
-        const monster = mObj;
-        if (!wave.active || !monster.active) return;
-        const hitList = wave.getData("hit") || /* @__PURE__ */ new Set();
-        if (hitList.has(monster)) return;
-        hitList.add(monster);
-        wave.setData("hit", hitList);
-        const { dmg } = this.computeDamage(MOVE_FACTOR.wave);
-        this.damageMonster(monster, dmg, "wave");
+        if (!this.boss || !wave.active || wave.getData("hitBoss")) return;
+        wave.setData("hitBoss", true);
+        const { dmg } = this.computeDamage(MOVE_FACTOR.wave, "wave");
+        this.damageBoss(dmg, "wave");
+      });
+      this.physics.add.overlap(this.bossBolts, this.player, (bbObj) => {
+        const bolt = bbObj;
+        if (!bolt.active) return;
+        bolt.destroy();
+        this.hurtPlayer(BOSS_BOLT_DAMAGE, bolt.x, { contact: false });
+      });
+      this.physics.add.overlap(this.bossBolts, this.platforms, (bbObj) => {
+        const bolt = bbObj;
+        if (bolt.active) bolt.destroy();
       });
     }
     setupCamera() {
@@ -1572,11 +1704,12 @@
       this.backdrop.resize(w, h);
     }
     applyGoldenBooster(x, y) {
-      const statOrder = ["atk", "spd", "jmp", "hp", "luck"];
+      const statOrder = ["atk", "spd", "jmp", "hp", "def", "luck"];
       const pick = statOrder[Math.floor(Math.random() * statOrder.length)];
       const labels = {
         hp: "\u4F53\u529B+10 & \u56DE\u5FA9\uFF01",
         atk: "\u653B\u6483\u529B+5\uFF01",
+        def: "\u9632\u5FA1+5\uFF01",
         spd: "\u7D20\u65E9\u3055+5\uFF01",
         jmp: "\u30B8\u30E3\u30F3\u30D7\u529B+5\uFF01",
         luck: "\u904B+6\uFF01"
@@ -1584,85 +1717,134 @@
       if (pick === "hp") {
         this.hero.stats.hp += 10;
         this.runtime.maxHp += 16;
-        this.runtime.hp = Math.min(this.runtime.maxHp, this.runtime.hp + 45);
+        this.runtime.hp = Math.min(this.runtime.maxHp, this.runtime.hp + 45 + this.mods.recoveryAdd);
       } else {
         this.hero.stats[pick] += pick === "luck" ? 6 : 5;
         this.runtime.hp = Math.min(this.runtime.maxHp, this.runtime.hp + 20);
       }
+      this.mods = abilityModifiers(this.hero.abilities);
       this.runtime.score += 200;
       spawnConfettiBurst(this, x, y, 16, 30, 1);
       this.spawnPopup(x, y - 24, labels[pick], "#ffd84d");
     }
     // Damage roll shared by every move: base formula from the clear-line
-    // design, scaled by the move factor, with the luck-based crit roll.
-    computeDamage(moveFactor) {
-      const base = heroHitDamage(this.hero.stats.atk) * moveFactor;
-      const critRate = 0.08 + this.hero.stats.luck * 7e-3 + (this.hero.abilities.includes("critical") ? 0.28 : 0);
+    // design, scaled by the move factor and ability modifiers, with the
+    // luck-based crit roll.
+    computeDamage(moveFactor, move) {
+      let moveMul = this.mods.dmgMul;
+      if (move === "projectile") moveMul *= this.mods.projectileMul;
+      else if (move === "charged") moveMul *= this.mods.chargedMul;
+      else if (move !== "wave") moveMul *= this.mods.meleeMul;
+      const base = heroHitDamage(this.hero.stats.atk) * moveFactor * moveMul;
+      const critRate = 0.08 + this.hero.stats.luck * 7e-3 + this.mods.critAdd;
       const crit = Math.random() < critRate;
       return { dmg: Math.round(crit ? base * 1.95 : base), crit };
     }
-    damageMonster(monster, dmg, move) {
-      const data = monster.getData("monster");
-      if (!data || !monster.active) return;
-      data.hp -= dmg;
-      data.hurtTimer = 0.16;
-      data.lastHitBy = move;
-      monster.setTint(16777215).setTintMode(phaser_shim_default.TintModes.FILL);
+    damageBoss(dmg, move) {
+      const boss = this.boss;
+      const sprite = this.bossSprite;
+      if (!boss || !sprite || !sprite.active || this.finished) return;
+      boss.hp -= dmg;
+      boss.hurtTimer = 0.16;
+      this.runtime.bossHp = Math.max(0, boss.hp);
+      this.runtime.progress = 1 - Math.max(0, boss.hp) / Math.max(1, boss.maxHp);
+      sprite.setTint(16777215).setTintMode(phaser_shim_default.TintModes.FILL);
+      const cy = sprite.y - boss.centerOffY;
       const tier = dmg >= 55 ? 2 : dmg >= 30 ? 1 : 0;
       this.spawnPopup(
-        monster.x,
-        monster.y - 54,
+        sprite.x,
+        cy - 90,
         tier >= 1 ? `${dmg}\uFF01` : `${dmg}`,
         tier === 2 ? "#ffbe0b" : tier === 1 ? "#ffe066" : "#ffffff",
         tier === 2 ? "26px" : "20px"
       );
-      this.spawnSparks(monster.x, monster.y - 40, MOVE_TINT[move === "stomp" ? "melee1" : move], 3 + tier * 3, 120 + tier * 70);
-      const knockDir = monster.x >= this.player.x ? 1 : -1;
-      const mBody = monster.body;
-      if (data.kind !== "bat") mBody.setVelocityX(knockDir * (move === "charged" ? 300 : 150));
-      if (data.hp <= 0) {
-        this.killMonster(monster, data, move);
+      this.spawnSparks(sprite.x, cy, MOVE_TINT[move === "stomp" ? "melee1" : move], 3 + tier * 3, 120 + tier * 70);
+      if (this.hero.abilities.includes("vampireBlade") && this.runtime.hp > 0) {
+        this.runtime.hp = Math.min(this.runtime.maxHp, this.runtime.hp + dmg * 0.05);
+      }
+      const knockDir = sprite.x >= this.player.x ? 1 : -1;
+      const bBody = sprite.body;
+      if (boss.kind !== "bat" && boss.state !== "charge") {
+        bBody.setVelocityX(knockDir * (move === "charged" ? 220 : 90));
+      }
+      const newPhase = bossPhaseFor(Math.max(0, boss.hp) / boss.maxHp);
+      if (newPhase !== boss.phase && boss.hp > 0) {
+        boss.phase = newPhase;
+        boss.cooldown = Math.min(boss.cooldown, 0.4);
+        audio.playSfx("enemy_pop", 0.7);
+        this.cameras.main.shake(160, 6e-3);
+        this.spawnPopup(
+          sprite.x,
+          cy - 150,
+          newPhase === 2 ? `${boss.def.name}\u306E\u69D8\u5B50\u304C\u5909\u308F\u3063\u305F\u2026` : `${boss.def.name}\u304C\u672C\u6C17\u3092\u51FA\u3057\u305F\uFF01`,
+          "#fda4af",
+          "23px"
+        );
+      }
+      if (boss.hp <= 0) {
+        this.killBoss(move);
       } else {
         audio.playSfx("attack", 0.45);
       }
     }
-    killMonster(monster, data, move) {
-      audio.playSfx("enemy_pop", 0.6);
-      const x = monster.x;
-      const y = monster.y - 32;
+    killBoss(move) {
+      const boss = this.boss;
+      const sprite = this.bossSprite;
+      if (!boss || !sprite) return;
+      audio.playSfx("enemy_pop", 0.8);
+      const x = sprite.x;
+      const cy = sprite.y - boss.centerOffY;
       if (move === "charged") {
-        spawnConfettiBurst(this, x, y, 26, 35, 1);
-        this.spawnSparks(x, y, 16436245, 10, 260);
-        this.cameras.main.shake(140, 7e-3);
+        spawnConfettiBurst(this, x, cy, 42, 35, 1);
+        this.spawnSparks(x, cy, 16436245, 14, 300);
+        this.cameras.main.shake(220, 0.01);
       } else if (move === "projectile" || move === "wave") {
-        this.spawnSparks(x, y, MOVE_TINT[move], 12, 240);
-        this.spawnRing(x, y, MOVE_TINT[move]);
+        this.spawnSparks(x, cy, MOVE_TINT[move], 16, 280);
+        this.spawnRing(x, cy, MOVE_TINT[move]);
+        spawnConfettiBurst(this, x, cy, 20, 35, 1);
       } else if (move === "dashAttack") {
-        this.spawnStreaks(x, y, this.facing);
-        spawnConfettiBurst(this, x, y, 10, 35, 1);
+        this.spawnStreaks(x, cy, this.facing);
+        spawnConfettiBurst(this, x, cy, 26, 35, 1);
       } else {
-        spawnConfettiBurst(this, x, y, data.kind === "knight" ? 30 : 18, 35, 1);
+        spawnConfettiBurst(this, x, cy, 40, 35, 1);
+        this.spawnSparks(x, cy, 16777215, 8, 220);
       }
-      this.spawnPopup(x, monster.y - 76, "\u6483\u7834\uFF01", "#70e000");
-      this.runtime.defeated += 1;
-      this.runtime.score += data.rewardScore;
-      this.runtime.progress = this.totalFoes > 0 ? this.runtime.defeated / this.totalFoes : 0;
-      const bonusCoins = data.rewardCoins + (Math.random() < this.hero.stats.luck * 0.01 ? 1 : 0);
-      for (let i = 0; i < bonusCoins; i++) {
-        const c = this.spawnCoin(x + phaser_shim_default.Math.Between(-24, 24), monster.y - 30 - i * 10);
-        this.tweens.add({ targets: c, y: c.y - 26, duration: 240, yoyo: true, ease: "Quad.easeOut" });
+      this.spawnPopup(x, cy - 60, "\u30DC\u30B9\u6483\u7834\uFF01", "#70e000", "28px");
+      this.runtime.defeated = 1;
+      this.runtime.score += boss.def.score;
+      this.runtime.progress = 1;
+      this.runtime.bossHp = 0;
+      const coinCount = Math.round(boss.def.coins * this.mods.coinMul);
+      for (let i = 0; i < coinCount; i++) {
+        const c = this.spawnCoin(x + phaser_shim_default.Math.Between(-70, 70), cy - i * 6);
+        this.tweens.add({ targets: c, y: c.y - 30, duration: 240, yoyo: true, ease: "Quad.easeOut" });
       }
-      monster.destroy();
-      if (this.runtime.defeated >= this.totalFoes && !this.finished) {
-        this.triggerBattleClear();
-      }
+      sprite.destroy();
+      this.bossSprite = null;
+      this.triggerBattleClear();
     }
-    hurtPlayer(damage, sourceX) {
+    hurtPlayer(damage, sourceX, opts) {
       if (this.invulnTimer > 0 || this.finished) return;
       if (this.lungeTimer > 0 && this.hero.abilities.includes("invincibleDash")) return;
-      const mitigation = Math.min(0.4, this.hero.stats.hp * 22e-4);
+      if (opts?.contact && this.mods.contactMul < 1 && Math.random() < 1 - this.mods.contactMul) {
+        this.spawnPopup(this.player.x, this.player.y - 90, "\u56DE\u907F\uFF01", "#7dd3fc");
+        return;
+      }
+      const mitigation = Math.min(0.6, heroMitigation(this.hero.stats) + this.mods.mitigationAdd);
       const scaled = damage * difficultyDef(this.difficulty).monsterDmgMul;
-      const finalDmg = Math.max(4, Math.round(scaled * (1 - mitigation)));
+      const finalDmg = Math.max(4, Math.round(scaled * (1 - mitigation) * this.mods.takenMul));
+      if (this.runtime.hp - finalDmg <= 0 && this.mods.reviveFrac > 0 && !this.reviveUsed) {
+        this.reviveUsed = true;
+        this.runtime.hp = Math.max(1, Math.round(this.runtime.maxHp * this.mods.reviveFrac));
+        this.invulnTimer = 2;
+        audio.playSfx("goal", 0.6);
+        spawnConfettiBurst(this, this.player.x, this.player.y - 60, 30, 40, 1);
+        this.spawnPopup(this.player.x, this.player.y - 110, "\u4E0D\u6B7B\u9CE5\u306E\u5FC3\uFF01 \u5FA9\u6D3B\uFF01", "#f87171", "24px");
+        const pBody2 = this.player.body;
+        const away = this.player.x >= sourceX ? 1 : -1;
+        pBody2.setVelocity(away * 260, -320);
+        return;
+      }
       this.runtime.hp = Math.max(0, this.runtime.hp - finalDmg);
       this.invulnTimer = 1.05;
       this.lastHurtAt = this.runtime.timeSec;
@@ -1673,10 +1855,19 @@
       this.spawnPopup(this.player.x, this.player.y - 80, `-${finalDmg}`, "#ff5964");
       this.cameras.main.shake(120, 6e-3);
       if (this.runtime.hp <= 0) {
-        this.finished = true;
-        pBody.setVelocity(0, -260);
-        this.callbacks.onGameOver({ ...this.runtime }, this.hero);
+        this.startDefeatSequence();
       }
+    }
+    // Defeat presentation: the hero falls where he stands, the scene
+    // holds for a beat, and only then does the game-over handover begin.
+    startDefeatSequence() {
+      this.finished = true;
+      this.defeatTimer = 1.15;
+      const pBody = this.player.body;
+      pBody.setVelocity(0, 0);
+      this.player.setTint(12107980);
+      audio.playSfx("hurt", 0.8);
+      this.spawnPopup(this.player.x, this.player.y - 120, "\u529B\u5C3D\u304D\u305F\u2026", "#e2e8f0", "24px");
     }
     triggerBattleClear() {
       this.finished = true;
@@ -1783,43 +1974,29 @@
       this.spawnPopup(this.player.x, this.player.y - 130, text, color, "24px");
     }
     // ================= Adaptive AI =================
-    livingMonsters() {
-      return this.monsters.getChildren().filter((m) => m.active);
+    bossAlive() {
+      return !!this.boss && !!this.bossSprite && this.bossSprite.active && this.boss.hp > 0;
     }
-    pickTarget() {
-      let best = null;
-      let bestCost = Infinity;
-      for (const m of this.livingMonsters()) {
-        const d = m.getData("monster");
-        const cost = Math.abs(m.x - this.player.x) + Math.abs(m.y - this.player.y) * 0.55 + (d.kind === "bat" ? 70 : 0) - (d.hp < d.maxHp ? 40 : 0);
-        if (cost < bestCost) {
-          bestCost = cost;
-          best = m;
-        }
-      }
-      return best;
-    }
-    buildPercept(target) {
-      const d = target.getData("monster");
-      const alive = this.livingMonsters();
-      const near = alive.filter(
-        (m) => Math.abs(m.x - this.player.x) < 160 && Math.abs(m.y - this.player.y) < 140
-      ).length;
+    buildPercept() {
+      const boss = this.boss;
+      const sprite = this.bossSprite;
+      if (!boss || !sprite || !this.bossAlive()) return null;
       const pBody = this.player.body;
+      const distX = Math.abs(sprite.x - this.player.x);
       return {
         stats: { ...this.hero.stats },
         hpFrac: this.runtime.hp / Math.max(1, this.runtime.maxHp),
         abilities: [...this.hero.abilities],
         onGround: pBody.blocked.down || pBody.touching.down,
-        targetKind: d.kind,
-        targetDistX: Math.abs(target.x - this.player.x),
-        targetDistY: target.y - this.player.y,
-        targetHpFrac: d.hp / Math.max(1, d.maxHp),
-        targetMaxHp: d.maxHp,
-        targetSpeed: d.speed,
-        enemiesNear: near,
-        enemiesAlive: alive.length,
-        enemiesRemaining: alive.length + this.spawnQueue.length,
+        targetKind: boss.kind,
+        targetDistX: distX,
+        targetDistY: sprite.y - boss.centerOffY - (this.player.y - 60),
+        targetHpFrac: boss.hp / Math.max(1, boss.maxHp),
+        targetMaxHp: boss.maxHp,
+        targetSpeed: boss.speed,
+        enemiesNear: distX < 170 ? 1 : 0,
+        enemiesAlive: 1,
+        enemiesRemaining: 1,
         secondsSinceHurt: this.runtime.timeSec - this.lastHurtAt,
         boosterAvailable: this.boosters.countActive(true) > 0,
         projectileReady: this.projectileCd <= 0,
@@ -1839,12 +2016,12 @@
     jumpVelocity() {
       return -(515 + this.hero.stats.jmp * 6.4);
     }
-    // Execute the currently chosen AI action for one frame. Movement is
-    // velocity-based; attacks fire through the shared move executors.
-    executeAiAction(dt, target) {
+    // Execute the currently chosen AI action for one frame.
+    executeAiAction(dt) {
       const body = this.player.body;
       const onGround = body.blocked.down || body.touching.down;
       const maxRun = this.maxRunSpeed();
+      const target = this.bossAlive() ? this.bossSprite : null;
       if (this.chargePhase > 0) {
         body.setVelocityX(0);
         this.chargePhase -= dt;
@@ -1877,7 +2054,7 @@
         body.setVelocityX(away * maxRun * 0.8);
         return;
       }
-      if (!target) {
+      if (!target || !this.boss) {
         body.setVelocityX(body.velocity.x * 0.7);
         return;
       }
@@ -1892,7 +2069,7 @@
         }
         case "retreat": {
           body.setVelocityX(-Math.sign(dx) * maxRun * 0.92);
-          if (this.projectileCd <= 0 && distX > 150) this.fireProjectile(target);
+          if (this.projectileCd <= 0 && distX > 150) this.fireProjectile();
           break;
         }
         case "melee": {
@@ -1908,7 +2085,7 @@
           if (distX < 170) body.setVelocityX(-Math.sign(dx) * maxRun * 0.7);
           else if (distX > 560) body.setVelocityX(Math.sign(dx) * maxRun);
           else body.setVelocityX(0);
-          if (this.projectileCd <= 0 && distX >= 130) this.fireProjectile(target);
+          if (this.projectileCd <= 0 && distX >= 130) this.fireProjectile();
           break;
         }
         case "jumpAttack": {
@@ -1920,7 +2097,8 @@
             audio.playSfx("jump", 0.4);
           } else if (!onGround) {
             body.setVelocityX(Math.sign(dx) * maxRun * 0.85);
-            const nearTarget = distX < 130 && Math.abs(target.y - (this.player.y - 60)) < 130;
+            const bossCenterY = target.y - this.boss.centerOffY;
+            const nearTarget = distX < 150 && Math.abs(bossCenterY - (this.player.y - 60)) < 170;
             if (nearTarget && !this.airSlashUsed) {
               this.airSlashUsed = true;
               this.performAirSlash();
@@ -1930,7 +2108,7 @@
         }
         case "dashAttack": {
           if (this.dashCd <= 0 && distX > 100) {
-            this.startDashAttack(target);
+            this.startDashAttack();
           } else if (distX > 74) {
             body.setVelocityX(Math.sign(dx) * maxRun);
           } else {
@@ -1948,8 +2126,7 @@
               this.chargePhase = 0.55;
               this.chargeCd = 5;
               audio.playSfx("booster", 0.35);
-              const remaining = this.livingMonsters().length + this.spawnQueue.length;
-              if (remaining <= 1) this.announceMove("charged", "\u6E9C\u3081\u65AC\u308A\uFF01", "#facc15");
+              if (this.boss.hp / this.boss.maxHp <= 0.4) this.announceMove("charged", "\u6E9C\u3081\u65AC\u308A\uFF01", "#facc15");
             }
           }
           break;
@@ -1957,7 +2134,7 @@
         case "wave": {
           if (distX > 540) body.setVelocityX(Math.sign(dx) * maxRun);
           else body.setVelocityX(0);
-          if (this.waveCd <= 0 && distX <= 540) this.fireWave(target);
+          if (this.waveCd <= 0 && distX <= 540) this.fireWave();
           break;
         }
         case "seekBooster": {
@@ -1979,11 +2156,6 @@
           const bdx = bestB.x - this.player.x;
           if (Math.abs(bdx) > 30) body.setVelocityX(Math.sign(bdx) * maxRun);
           else body.setVelocityX(0);
-          if (onGround && bestB.y < GROUND_Y - 90 && Math.abs(bdx) < 90 && this.player.y > bestB.y + 60) {
-            body.setVelocityY(this.jumpVelocity());
-            this.jumpsUsed = 1;
-            audio.playSfx("jump", 0.35);
-          }
           break;
         }
       }
@@ -1999,6 +2171,7 @@
       this.attackHitSet.clear();
       audio.playSfx("attack", move === "melee3" ? 0.65 : 0.5);
       this.player.setTexture(`hero_teen_attack${this.ageSuffix()}`);
+      this.player.anims.timeScale = this.speedMultiplier;
       this.player.play(`hero_attack${this.ageSuffix()}`, true);
       this.spawnSlashArc(
         this.player.x + this.facing * 62,
@@ -2018,22 +2191,25 @@
       this.attackHitSet.clear();
       audio.playSfx("attack", 0.55);
       this.player.setTexture(`hero_teen_attack${this.ageSuffix()}`);
+      this.player.anims.timeScale = this.speedMultiplier;
       this.player.play(`hero_attack${this.ageSuffix()}`, true);
       this.spawnSlashArc(this.player.x + this.facing * 56, this.player.y - 52, 1.05, MOVE_TINT.jumpAttack);
       this.currentMeleeMove = "jumpAttack";
       const body = this.player.body;
       if (body.velocity.y > 60) body.setVelocityY(40);
     }
-    startDashAttack(target) {
-      this.faceToward(target.x);
+    startDashAttack() {
+      if (!this.bossSprite) return;
+      this.faceToward(this.bossSprite.x);
       this.lungeTimer = 0.22;
       this.dashCd = 2.2;
       this.lungeHitSet.clear();
       audio.playSfx("dash", 0.55);
       if (this.hero.abilities.includes("invincibleDash")) {
         this.invulnTimer = Math.max(this.invulnTimer, 0.3);
-        const remaining = this.livingMonsters().length + this.spawnQueue.length;
-        if (remaining <= 1) this.announceMove("dash", "\u7121\u6575\u30C0\u30C3\u30B7\u30E5\uFF01", "#fb7185");
+        if (this.boss && this.boss.hp / this.boss.maxHp <= 0.4) {
+          this.announceMove("dash", "\u7121\u6575\u30C0\u30C3\u30B7\u30E5\uFF01", "#fb7185");
+        }
       }
     }
     releaseCharged() {
@@ -2041,20 +2217,23 @@
       this.attackTimer = 0.4;
       this.attackHitSet.clear();
       this.player.setTexture(`hero_teen_attack${this.ageSuffix()}`);
+      this.player.anims.timeScale = this.speedMultiplier;
       this.player.play(`hero_attack${this.ageSuffix()}`, true);
       this.spawnSlashArc(this.player.x + this.facing * 95, this.player.y - 55, 2.3, MOVE_TINT.charged);
       this.cameras.main.shake(200, 9e-3);
       const flash = this.add.rectangle(this.player.x, this.player.y - 60, 420, 300, 16777215, 0.32).setDepth(57);
       this.tweens.add({ targets: flash, alpha: 0, duration: 220, onComplete: () => flash.destroy() });
-      for (const m of this.livingMonsters()) {
-        const dx = (m.x - this.player.x) * this.facing;
-        if (dx > -30 && dx < 215 && Math.abs(m.y - this.player.y) < 150) {
-          const { dmg } = this.computeDamage(MOVE_FACTOR.charged);
-          this.damageMonster(m, dmg, "charged");
+      if (this.bossAlive() && this.bossSprite) {
+        const dx = (this.bossSprite.x - this.player.x) * this.facing;
+        if (dx > -40 && dx < 250 && Math.abs(this.bossSprite.y - this.boss.centerOffY - this.player.y) < 190) {
+          const { dmg } = this.computeDamage(MOVE_FACTOR.charged, "charged");
+          this.damageBoss(dmg, "charged");
         }
       }
     }
-    fireProjectile(target) {
+    fireProjectile() {
+      const target = this.bossSprite;
+      if (!target || !this.boss) return;
       this.projectileCd = 0.95;
       this.faceToward(target.x);
       audio.playSfx("attack", 0.35);
@@ -2065,9 +2244,8 @@
       );
       bolt.setDepth(12).setScale(0.9);
       const bBody = bolt.body;
-      const tx = target.x;
-      const ty = target.y - (MONSTER_BASE[target.getData("monster").kind].flying ? 0 : 40);
-      const ang = Math.atan2(ty - bolt.y, tx - bolt.x);
+      const ty = target.y - this.boss.centerOffY;
+      const ang = Math.atan2(ty - bolt.y, target.x - bolt.x);
       const speed = 740;
       bBody.setVelocity(Math.cos(ang) * speed, Math.sin(ang) * speed);
       bolt.setData("trail", 0);
@@ -2075,7 +2253,9 @@
         if (bolt.active) bolt.destroy();
       });
     }
-    fireWave(target) {
+    fireWave() {
+      const target = this.bossSprite;
+      if (!target) return;
       this.waveCd = 3.5;
       this.faceToward(target.x);
       audio.playSfx("attack", 0.6);
@@ -2089,11 +2269,203 @@
       const wBody = wave.body;
       wBody.setVelocityX(this.facing * 660);
       wBody.setSize(48, 48);
-      wave.setData("hit", /* @__PURE__ */ new Set());
-      const remaining = this.livingMonsters().length + this.spawnQueue.length;
-      if (remaining <= 1) this.announceMove("wave", "\u8CAB\u901A\u30BD\u30FC\u30C9\u6CE2\uFF01", "#facc15");
+      if (this.boss && this.boss.hp / this.boss.maxHp <= 0.4) {
+        this.announceMove("wave", "\u8CAB\u901A\u30BD\u30FC\u30C9\u6CE2\uFF01", "#facc15");
+      }
       this.time.delayedCall(700, () => {
         if (wave.active) wave.destroy();
+      });
+    }
+    // ================= Boss pattern machine =================
+    // The boss never just walks at the hero: it cycles telegraphed
+    // patterns (swipe / charge / jump-slam / barrage) chosen by
+    // chooseBossPattern from phase + distance, with chase movement in
+    // between. Phase 2 unlocks jump-slam and barrage; phase 3 shortens
+    // cooldowns and speeds the boss up. Past the regulated pace (the
+    // pace the ATK line assumes) the boss enrages: faster patterns.
+    paceLimitSec() {
+      return hitsAllowedForStage(this.stageIndex) / 1.85 + 6;
+    }
+    updateBoss(dt) {
+      const boss = this.boss;
+      const sprite = this.bossSprite;
+      if (!boss || !sprite || !sprite.active) return;
+      const body = sprite.body;
+      const dx = this.player.x - sprite.x;
+      const distX = Math.abs(dx);
+      const dir = dx >= 0 ? 1 : -1;
+      const phaseSpeed = boss.phase === 3 ? 1.3 : boss.phase === 2 ? 1.15 : 1;
+      const speed = boss.speed * phaseSpeed * (boss.enraged ? 1.15 : 1);
+      if (boss.hurtTimer > 0) {
+        boss.hurtTimer -= dt;
+        if (boss.hurtTimer <= 0) {
+          sprite.clearTint().setTintMode(phaser_shim_default.TintModes.MULTIPLY);
+          sprite.setTint(boss.def.tint);
+          if (boss.enraged) sprite.setTint(16752010);
+        }
+      }
+      if (!boss.enraged && this.runtime.timeSec > this.paceLimitSec()) {
+        boss.enraged = true;
+        this.spawnPopup(sprite.x, sprite.y - boss.centerOffY - 170, `${boss.def.name}\u304C\u6012\u308A\u72C2\u3063\u305F\uFF01`, "#f87171", "23px");
+        audio.playSfx("enemy_pop", 0.6);
+      }
+      boss.cooldown -= dt;
+      boss.stateT -= dt;
+      const startPattern = (pattern) => {
+        const cdBase = boss.phase === 3 ? 0.85 : 1.15;
+        boss.cooldown = cdBase * (boss.enraged ? 0.6 : 1) * (0.9 + Math.random() * 0.3);
+        switch (pattern) {
+          case "swipe":
+            if (distX <= 230) {
+              boss.state = "swipeTele";
+              boss.stateT = 0.35;
+              sprite.setTint(16777215);
+            } else {
+              boss.state = "chase";
+            }
+            break;
+          case "charge":
+            boss.state = "chargeTele";
+            boss.stateT = 0.5;
+            sprite.setTint(16777215);
+            break;
+          case "jumpSlam":
+            boss.state = "jumpSlam";
+            boss.stateT = 1.6;
+            boss.slammed = false;
+            if (boss.kind === "bat") {
+              const ang = Math.atan2(this.player.y - 40 - sprite.y, this.player.x - sprite.x);
+              body.setVelocity(Math.cos(ang) * 520, Math.sin(ang) * 520);
+            } else {
+              body.setVelocity(phaser_shim_default.Math.Clamp(dx * 1.1, -430, 430), -950);
+            }
+            audio.playSfx("jump", 0.4);
+            break;
+          case "barrage": {
+            boss.state = "barrage";
+            boss.barrageLeft = boss.phase === 3 ? 5 : 3;
+            boss.barrageT = 0;
+            boss.stateT = boss.barrageLeft * 0.17 + 0.35;
+            break;
+          }
+          default:
+            boss.state = "chase";
+        }
+      };
+      switch (boss.state) {
+        case "chase": {
+          if (boss.kind === "bat") {
+            const hoverX = this.player.x + Math.sin(this.runtime.timeSec * 0.8) * 120;
+            const hoverY = this.player.y - 190 + Math.sin(this.runtime.timeSec * 2.6) * 22;
+            body.setVelocity(
+              phaser_shim_default.Math.Clamp((hoverX - sprite.x) * 2, -speed * 1.5, speed * 1.5),
+              phaser_shim_default.Math.Clamp((hoverY - sprite.y) * 2.4, -170, 170)
+            );
+          } else if (distX > 130) {
+            body.setVelocityX(dir * speed);
+          } else {
+            body.setVelocityX(0);
+          }
+          sprite.setFlipX(boss.kind === "bat" ? body.velocity.x < 0 : dx < 0);
+          if (boss.cooldown <= 0) {
+            startPattern(chooseBossPattern(boss.phase, distX));
+          }
+          break;
+        }
+        case "swipeTele": {
+          body.setVelocityX(0);
+          if (boss.stateT <= 0) {
+            audio.playSfx("attack", 0.6);
+            this.spawnSlashArc(sprite.x + dir * 110, sprite.y - boss.centerOffY, 2, 16281969);
+            const inFront = (this.player.x - sprite.x) * dir > -30;
+            if (inFront && distX < 215 && Math.abs(this.player.y - sprite.y) < 190) {
+              this.hurtPlayer(BOSS_CONTACT_DAMAGE, sprite.x, { contact: false });
+            }
+            boss.state = "recover";
+            boss.stateT = 0.45;
+            sprite.clearTint().setTintMode(phaser_shim_default.TintModes.MULTIPLY);
+            sprite.setTint(boss.enraged ? 16752010 : boss.def.tint);
+          }
+          break;
+        }
+        case "chargeTele": {
+          body.setVelocityX(0);
+          sprite.setScale(boss.baseScale * 0.9);
+          if (boss.stateT <= 0) {
+            boss.state = "charge";
+            boss.stateT = 0.55;
+            sprite.setScale(boss.baseScale);
+            audio.playSfx("dash", 0.6);
+            sprite.clearTint().setTintMode(phaser_shim_default.TintModes.MULTIPLY);
+            sprite.setTint(boss.enraged ? 16752010 : boss.def.tint);
+          }
+          break;
+        }
+        case "charge": {
+          body.setVelocityX(dir * 660);
+          if (Math.random() < 0.6) {
+            const ghost = this.add.image(sprite.x, sprite.y, sprite.texture.key).setOrigin(sprite.originX, sprite.originY).setScale(sprite.scaleX).setFlipX(sprite.flipX).setTint(16281969).setAlpha(0.35).setDepth(7);
+            this.tweens.add({ targets: ghost, alpha: 0, duration: 220, onComplete: () => ghost.destroy() });
+          }
+          if (boss.stateT <= 0 || (body.blocked.left || body.blocked.right)) {
+            boss.state = "recover";
+            boss.stateT = 0.7;
+            body.setVelocityX(0);
+          }
+          break;
+        }
+        case "jumpSlam": {
+          if (boss.kind !== "bat") sprite.setFlipX(dx < 0);
+          const landed = boss.kind !== "bat" && (body.blocked.down || body.touching.down) && body.velocity.y >= 0;
+          const batArrived = boss.kind === "bat" && sprite.y > GROUND_Y - 130;
+          if ((landed || batArrived || boss.stateT <= 0) && !boss.slammed) {
+            boss.slammed = true;
+            if (boss.kind === "bat") body.setVelocity(0, 0);
+            audio.playSfx("enemy_pop", 0.7);
+            this.cameras.main.shake(180, 8e-3);
+            this.spawnRing(sprite.x, GROUND_Y - 16, 16281969);
+            this.spawnSparks(sprite.x, GROUND_Y - 20, 16557477, 10, 240);
+            const pBody = this.player.body;
+            const heroGrounded = pBody.blocked.down || pBody.touching.down;
+            if (heroGrounded && Math.abs(this.player.x - sprite.x) < 165) {
+              this.hurtPlayer(BOSS_SLAM_DAMAGE, sprite.x, { contact: false });
+            }
+            boss.state = "recover";
+            boss.stateT = 0.55;
+          }
+          break;
+        }
+        case "barrage": {
+          body.setVelocityX(0);
+          boss.barrageT -= dt;
+          if (boss.barrageLeft > 0 && boss.barrageT <= 0) {
+            boss.barrageT = 0.17;
+            boss.barrageLeft -= 1;
+            this.fireBossBolt(sprite.x, sprite.y - boss.centerOffY);
+          }
+          if (boss.stateT <= 0) {
+            boss.state = "recover";
+            boss.stateT = 0.4;
+          }
+          break;
+        }
+        case "recover": {
+          if (boss.kind !== "bat") body.setVelocityX(body.velocity.x * 0.8);
+          if (boss.stateT <= 0) boss.state = "chase";
+          break;
+        }
+      }
+    }
+    fireBossBolt(x, y) {
+      audio.playSfx("attack", 0.35);
+      const bolt = this.bossBolts.create(x, y, "hero_bolt");
+      bolt.setDepth(12).setScale(1.05).setTint(16281969);
+      const bBody = bolt.body;
+      const ang = Math.atan2(this.player.y - 55 - y, this.player.x - x);
+      const speed = 440;
+      bBody.setVelocity(Math.cos(ang) * speed, Math.sin(ang) * speed);
+      this.time.delayedCall(2200, () => {
+        if (bolt.active) bolt.destroy();
       });
     }
     // ================= Manual input (autoPlay off) =================
@@ -2171,12 +2543,24 @@
       this.paused = p;
       this.physics.world.isPaused = p;
     }
-    // Speed control (1x/2x/3x). Extra speed is extra FIXED 1/60s simulation
-    // steps per frame — never a larger dt — so speedup cannot cause
+    // Speed control (1x/2x/3x). Speed is applied UNIFORMLY: extra fixed
+    // 1/60s simulation steps per frame for physics and logic, the scene
+    // clock and tween manager time-scaled by the same factor (timers and
+    // effects), and animation playback scaled too — hero, boss,
+    // projectiles, gravity, timers and effects all run at the chosen
+    // rate. Nothing advances by a larger dt, so speedup cannot cause
     // tunneling, missed collisions, or timer drift.
     setSpeed(m) {
       this.speedMultiplier = [1, 2, 3].includes(m) ? m : 1;
       this.runtime.speed = this.speedMultiplier;
+      if (this.time) this.time.timeScale = this.speedMultiplier;
+      if (this.tweens) this.tweens.timeScale = this.speedMultiplier;
+      if (this.bossSprite) this.bossSprite.anims.timeScale = this.speedMultiplier;
+      if (this.coins) {
+        for (const obj of this.coins.getChildren()) {
+          obj.anims.timeScale = this.speedMultiplier;
+        }
+      }
       this.callbacks.onHudUpdate({ ...this.runtime }, this.hero);
     }
     getSpeed() {
@@ -2194,12 +2578,26 @@
       }
     }
     update(_time, delta) {
-      if (this.finished || this.paused) return;
+      if (this.paused) return;
+      if (this.finished) {
+        if (this.defeatTimer > 0) {
+          const dt2 = Math.min(delta / 1e3, 0.05);
+          this.defeatTimer -= dt2;
+          const fallen = 1 - Math.max(0, this.defeatTimer) / 1.15;
+          this.player.setAngle(-82 * fallen);
+          this.player.setAlpha(1 - fallen * 0.35);
+          if (this.defeatTimer <= 0) {
+            this.defeatTimer = -1;
+            this.callbacks.onGameOver({ ...this.runtime }, this.hero);
+          }
+        }
+        return;
+      }
       if (!this.inExtraStep && this.speedMultiplier > 1) {
         this.inExtraStep = true;
         try {
           for (let i = 1; i < this.speedMultiplier; i++) {
-            this.stepSim(FIXED_STEP_SEC);
+            this.stepSim(FIXED_STEP_SEC2);
           }
         } finally {
           this.inExtraStep = false;
@@ -2228,59 +2626,47 @@
       }
       if (this.lungeTimer > 0) this.lungeTimer = Math.max(0, this.lungeTimer - dt);
       if (this.stepBackTimer > 0) this.stepBackTimer = Math.max(0, this.stepBackTimer - dt);
-      if (this.spawnQueue.length > 0) {
-        this.spawnTimer -= dt;
-        if (this.livingMonsters().length < ARENA_MAX_CONCURRENT && this.spawnTimer <= 0) {
-          this.spawnTimer = 0.7;
-          const kind = this.spawnQueue.shift();
-          const side = Math.random() < 0.5 ? 0 : 1;
-          const sx = phaser_shim_default.Math.Clamp(
-            this.player.x + (side === 0 ? -1 : 1) * phaser_shim_default.Math.Between(430, 620),
-            90,
-            ARENA_WIDTH - 90
-          );
-          const sy = kind === "bat" ? phaser_shim_default.Math.Between(360, 500) : GROUND_Y;
-          this.spawnMonster(kind, sx, sy);
+      if (this.mods.regenPerSec > 0 && this.runtime.hp > 0 && this.runtime.hp < this.runtime.maxHp) {
+        this.regenAcc += this.mods.regenPerSec * dt;
+        const whole = Math.floor(this.regenAcc);
+        if (whole > 0) {
+          this.regenAcc -= whole;
+          this.runtime.hp = Math.min(this.runtime.maxHp, this.runtime.hp + whole);
         }
       }
-      const target = this.pickTarget();
       if (this.autoPlay) {
         this.decisionTimer -= dt;
-        if (this.decisionTimer <= 0 || !target) {
+        const percept = this.buildPercept();
+        if (this.decisionTimer <= 0 || !percept) {
           this.decisionTimer = 0.16;
-          if (target) {
-            this.aiAction = decideAction(this.buildPercept(target));
+          if (percept) {
+            this.aiAction = decideAction(percept);
             this.aiTimer = 0;
           }
         }
         this.aiTimer += dt;
         if (this.aiTimer > 2.6) this.decisionTimer = 0;
-        this.executeAiAction(dt, target);
+        this.executeAiAction(dt);
       } else {
         this.executeManual(dt);
       }
-      if (this.attackTimer > 0.04 && this.attackTimer < 0.34) {
+      if (this.attackTimer > 0.04 && this.attackTimer < 0.34 && this.bossAlive() && this.bossSprite && this.boss) {
         const hitX = this.player.x + this.facing * 62;
         const hitY = this.player.y - 46;
         const move = this.currentMeleeMove;
-        for (const m of this.livingMonsters()) {
-          if (this.attackHitSet.has(m)) continue;
-          if (Math.abs(m.x - hitX) <= 86 && Math.abs(m.y - 30 - hitY) <= 78) {
-            this.attackHitSet.add(m);
-            const { dmg } = this.computeDamage(MOVE_FACTOR[move]);
-            this.damageMonster(m, dmg, move);
-          }
+        const bossCenterY = this.bossSprite.y - this.boss.centerOffY;
+        if (!this.attackHitSet.has(this.bossSprite) && Math.abs(this.bossSprite.x - hitX) <= 130 && Math.abs(bossCenterY - hitY) <= 130) {
+          this.attackHitSet.add(this.bossSprite);
+          const { dmg } = this.computeDamage(MOVE_FACTOR[move], move);
+          this.damageBoss(dmg, move);
         }
       }
-      if (this.lungeTimer > 0 && !this.hero.abilities.includes("invincibleDash")) {
-        for (const m of this.livingMonsters()) {
-          if (this.lungeHitSet.has(m)) continue;
-          if (Math.abs(m.x - this.player.x) < 95 && Math.abs(m.y - this.player.y) < 110) {
-            this.lungeHitSet.add(m);
-            const { dmg } = this.computeDamage(MOVE_FACTOR.dashAttack);
-            this.damageMonster(m, dmg, "dashAttack");
-            this.spawnSlashArc(this.player.x + this.facing * 55, this.player.y - 52, 1.1, MOVE_TINT.dashAttack);
-          }
+      if (this.lungeTimer > 0 && !this.hero.abilities.includes("invincibleDash") && this.bossAlive() && this.bossSprite && this.boss) {
+        if (!this.lungeHitSet.has(this.bossSprite) && Math.abs(this.bossSprite.x - this.player.x) < 140 && Math.abs(this.bossSprite.y - this.boss.centerOffY - (this.player.y - 60)) < 150) {
+          this.lungeHitSet.add(this.bossSprite);
+          const { dmg } = this.computeDamage(MOVE_FACTOR.dashAttack, "dashAttack");
+          this.damageBoss(dmg, "dashAttack");
+          this.spawnSlashArc(this.player.x + this.facing * 55, this.player.y - 52, 1.1, MOVE_TINT.dashAttack);
         }
       }
       if (this.attackTimer <= 0 && this.chargePhase <= 0) {
@@ -2291,7 +2677,7 @@
             this.player.setTexture(`hero_teen_walk${suffix}`);
             this.player.play(walkAnim, true);
           }
-          this.player.anims.timeScale = phaser_shim_default.Math.Clamp(Math.abs(body.velocity.x) / 260, 0.7, 1.5);
+          this.player.anims.timeScale = phaser_shim_default.Math.Clamp(Math.abs(body.velocity.x) / 260, 0.7, 1.5) * this.speedMultiplier;
         } else {
           if (this.player.anims.isPlaying) this.player.stop();
           const idleKey = `hero_teen${suffix}`;
@@ -2314,7 +2700,7 @@
       } else if (shouldRecoverFromStuck({
         movedPx: moved,
         elapsedSec: this.runtime.timeSec - this.anchorTime,
-        enemiesAlive: this.livingMonsters().length,
+        enemiesAlive: this.bossAlive() ? 1 : 0,
         busy: this.chargePhase > 0 || this.lungeTimer > 0
       })) {
         this.player.setPosition(ARENA_WIDTH / 2, GROUND_Y - 12);
@@ -2323,40 +2709,7 @@
         this.anchorPos = { x: this.player.x, y: this.player.y };
         this.anchorTime = this.runtime.timeSec;
       }
-      for (const m of this.livingMonsters()) {
-        const d = m.getData("monster");
-        const mBody = m.body;
-        if (d.hurtTimer > 0) {
-          d.hurtTimer -= dt;
-          if (d.hurtTimer <= 0) m.clearTint().setTintMode(phaser_shim_default.TintModes.MULTIPLY);
-        }
-        if (d.kind === "bat") {
-          d.swoopTimer -= dt;
-          if (d.swooping > 0) {
-            d.swooping -= dt;
-          } else if (d.swoopTimer <= 0) {
-            d.swooping = 0.55;
-            d.swoopTimer = 2.4 + Math.random() * 1.4;
-            const ang = Math.atan2(this.player.y - 60 - m.y, this.player.x - m.x);
-            mBody.setVelocity(Math.cos(ang) * d.speed * 2.2, Math.sin(ang) * d.speed * 2.2);
-          } else {
-            const hoverX = this.player.x + Math.sin(this.runtime.timeSec * 0.9 + d.phase) * 150;
-            const hoverY = this.player.y - 165 + Math.sin(this.runtime.timeSec * 3.1 + d.phase) * 26;
-            const vx = phaser_shim_default.Math.Clamp((hoverX - m.x) * 2.2, -d.speed * 1.4, d.speed * 1.4);
-            const vy = phaser_shim_default.Math.Clamp((hoverY - m.y) * 2.6, -130, 130);
-            mBody.setVelocity(vx, vy);
-          }
-          m.setFlipX(mBody.velocity.x < 0);
-        } else {
-          const dx = this.player.x - m.x;
-          if (Math.abs(dx) > 52) {
-            mBody.setVelocityX(Math.sign(dx) * d.speed);
-            m.setFlipX(dx < 0);
-          } else {
-            mBody.setVelocityX(0);
-          }
-        }
-      }
+      this.updateBoss(dt);
       for (const obj of this.bolts.getChildren()) {
         const bolt = obj;
         if (!bolt.active) continue;
@@ -2370,16 +2723,14 @@
         }
       }
       this.hpBars.clear();
-      for (const m of this.livingMonsters()) {
-        const d = m.getData("monster");
-        if (d.hp >= d.maxHp) continue;
-        const w = 54;
-        const x = m.x - w / 2;
-        const y = m.body.top - 12;
+      if (this.bossAlive() && this.bossSprite && this.boss && this.boss.hp < this.boss.maxHp) {
+        const w = 130;
+        const x = this.bossSprite.x - w / 2;
+        const y = this.bossSprite.body.top - 14;
         this.hpBars.fillStyle(1976635, 0.75);
-        this.hpBars.fillRect(x - 1, y - 1, w + 2, 7);
-        this.hpBars.fillStyle(d.hp / d.maxHp > 0.35 ? 4906624 : 15680580, 1);
-        this.hpBars.fillRect(x, y, w * Math.max(0, d.hp / d.maxHp), 5);
+        this.hpBars.fillRect(x - 1, y - 1, w + 2, 9);
+        this.hpBars.fillStyle(this.boss.hp / this.boss.maxHp > 0.35 ? 4906624 : 15680580, 1);
+        this.hpBars.fillRect(x, y, w * Math.max(0, this.boss.hp / this.boss.maxHp), 7);
       }
       if (this.hero.abilities.includes("magnet")) {
         const pullRadius = 210;
@@ -2417,6 +2768,15 @@
   };
 
   // src/ui/GameUI.ts
+  var STAT_CELL_DEFS = [
+    { key: "hp", label: "\u4F53\u529B", color: "#ef4444" },
+    { key: "atk", label: "\u653B\u6483", color: "#f97316" },
+    { key: "def", label: "\u9632\u5FA1", color: "#78716c" },
+    { key: "spd", label: "\u7D20\u65E9\u3055", color: "#3b82f6" },
+    { key: "jmp", label: "\u30B8\u30E3\u30F3\u30D7", color: "#22c55e" },
+    { key: "luck", label: "\u904B", color: "#a855f7" }
+  ];
+  var ZERO_STATS = { hp: 0, atk: 0, def: 0, spd: 0, jmp: 0, luck: 0 };
   var GameUI = class {
     constructor(root, cb) {
       this.screen = "title";
@@ -2424,12 +2784,19 @@
       this.lastRoll = null;
       this.spinning = false;
       this.autoSpinning = false;
-      this.reelDisplay = [
-        SLOT_SYMBOLS[0],
-        SLOT_SYMBOLS[1],
-        SLOT_SYMBOLS[2]
-      ];
-      this.reelTimer = null;
+      // Slot cell animation state: six fixed stat cells whose numbers roll
+      // and lock in one by one (baseball-life-slot style).
+      this.spinDisplay = { ...ZERO_STATS };
+      this.spinLocked = {
+        hp: true,
+        atk: true,
+        def: true,
+        spd: true,
+        jmp: true,
+        luck: true
+      };
+      this.spinTimer = null;
+      this.spinStartAt = 0;
       this.savedHeroes = [];
       this.records = { bestScore: 0, clears: 0, totalRebirths: 0 };
       this.actionState = null;
@@ -2441,11 +2808,17 @@
       this.toastTimer = null;
       this.frontierStage = 0;
       this.currentStage = 1;
-      this.nextAge = 15;
+      this.nextAge = 20;
       this.legendClear = false;
       this.difficulty = 3;
       this.batchSummary = null;
       this.lastHudKey = "";
+      // Decline flow (after a frontier clear): the hero spins the decline
+      // slot before the next stage.
+      this.agingNext = false;
+      this.declineFromAge = 20;
+      this.declineToAge = 30;
+      this.declineDone = false;
       this.root = root;
       this.cb = cb;
     }
@@ -2466,16 +2839,21 @@
       if (partial.legendClear !== void 0) this.legendClear = partial.legendClear;
       if (partial.difficulty !== void 0) this.difficulty = partial.difficulty;
       if (partial.batchSummary !== void 0) this.batchSummary = partial.batchSummary;
+      if (partial.agingNext !== void 0) this.agingNext = partial.agingNext;
+      if (partial.declineFromAge !== void 0) this.declineFromAge = partial.declineFromAge;
+      if (partial.declineToAge !== void 0) this.declineToAge = partial.declineToAge;
+      if (partial.declineDone !== void 0) this.declineDone = partial.declineDone;
       if (partial.modal !== void 0) {
         this.modal = partial.modal;
         if (this.modal === "saveHero" && this.hero) {
           this.draftName = this.hero.name;
         }
       }
-      if (this.lastRoll && !this.spinning) {
-        this.reelDisplay = this.lastRoll.reels;
+      if (!this.spinning && this.lastRoll) {
+        this.spinDisplay = { ...this.lastRoll.values };
+        for (const k of STAT_KEYS) this.spinLocked[k] = true;
       }
-      this.manageReelAnim();
+      this.manageSpinAnim();
       const hudKey = [
         this.screen,
         this.modal,
@@ -2498,17 +2876,17 @@
       if (!st) return false;
       const hpFill = document.getElementById("hud-hp-fill");
       const hpText = document.getElementById("hud-hp-text");
-      const progFill = document.getElementById("hud-prog-fill");
-      const progText = document.getElementById("hud-prog-text");
+      const bossFill = document.getElementById("hud-boss-fill");
+      const bossText = document.getElementById("hud-boss-text");
       const coins = document.getElementById("hud-coins");
       const score = document.getElementById("hud-score");
-      if (!hpFill || !hpText || !progFill || !progText || !coins || !score) return false;
+      if (!hpFill || !hpText || !bossFill || !bossText || !coins || !score) return false;
       const hpPct = Math.max(0, Math.min(100, Math.round(st.hp / Math.max(1, st.maxHp) * 100)));
       hpFill.style.width = `${hpPct}%`;
       hpText.textContent = `HP ${st.hp} / ${st.maxHp}`;
-      const progPct = Math.round(st.progress * 100);
-      progFill.style.width = `${progPct}%`;
-      progText.textContent = st.totalFoes ? `\u6483\u7834 ${st.defeated} / ${st.totalFoes}\u4F53` : `\u6483\u7834 ${st.defeated}\u4F53`;
+      const bossPct = Math.max(0, Math.min(100, Math.round(st.bossHp / Math.max(1, st.bossMaxHp) * 100)));
+      bossFill.style.width = `${bossPct}%`;
+      bossText.textContent = `\u30DC\u30B9HP ${st.bossHp} / ${st.bossMaxHp}`;
       coins.textContent = `\u30B3\u30A4\u30F3 ${st.coins}`;
       score.textContent = `\u30B9\u30B3\u30A2 ${st.score}`;
       return true;
@@ -2522,30 +2900,87 @@
       }, 2e3);
       this.render();
     }
-    manageReelAnim() {
-      if (this.spinning && this.reelTimer === null) {
-        this.reelTimer = window.setInterval(() => {
-          this.reelDisplay = [
-            SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)],
-            SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)],
-            SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)]
-          ];
-          this.updateReelDomOnly();
-        }, 65);
-      } else if (!this.spinning && this.reelTimer !== null) {
-        window.clearInterval(this.reelTimer);
-        this.reelTimer = null;
+    // ---- Slot cell animation ----
+    manageSpinAnim() {
+      if (this.spinning && this.lastRoll && this.spinTimer === null) {
+        this.spinStartAt = performance.now();
+        for (const k of STAT_KEYS) this.spinLocked[k] = false;
+        this.spinTimer = window.setInterval(() => this.tickSpinAnim(), 45);
+      } else if (!this.spinning && this.spinTimer !== null) {
+        window.clearInterval(this.spinTimer);
+        this.spinTimer = null;
       }
     }
-    updateReelDomOnly() {
-      const slots = this.root.querySelectorAll(".slot-reel");
-      if (slots.length !== 3) return;
-      this.reelDisplay.forEach((sym, i) => {
-        const iconEl = slots[i].querySelector(".reel-icon");
-        const labelEl = slots[i].querySelector(".reel-label");
-        if (iconEl) iconEl.textContent = sym.icon;
-        if (labelEl) labelEl.textContent = sym.label;
+    tickSpinAnim() {
+      if (!this.lastRoll) return;
+      const now = performance.now();
+      let allLocked = true;
+      STAT_KEYS.forEach((k, i) => {
+        const lockAt = this.spinStartAt + 300 + i * 170;
+        if (now >= lockAt) {
+          this.spinDisplay[k] = this.lastRoll.values[k];
+          this.spinLocked[k] = true;
+        } else {
+          allLocked = false;
+          const target = Math.abs(this.lastRoll.values[k]);
+          const roll = Math.floor(Math.random() * (target + 5));
+          this.spinDisplay[k] = this.lastRoll.values[k] < 0 ? -roll : roll;
+          this.spinLocked[k] = false;
+        }
       });
+      this.updateCellDomOnly();
+      if (allLocked && this.spinTimer !== null) {
+        window.clearInterval(this.spinTimer);
+        this.spinTimer = null;
+      }
+    }
+    isBigValue(key, v) {
+      return key === "hp" ? Math.abs(v) >= 9 : Math.abs(v) >= 4;
+    }
+    fmtSpinValue(v) {
+      if (v > 0) return `+${v}`;
+      if (v < 0) return `-${Math.abs(v)}`;
+      return "0";
+    }
+    cellHtml(key, label, color) {
+      const v = this.spinDisplay[key];
+      const locked = this.spinLocked[key];
+      const big = locked && this.isBigValue(key, v);
+      const cls = [
+        "slot-reel",
+        "slot-cell",
+        this.spinning && !locked ? "spinning" : "",
+        big ? v >= 0 ? "cell-big-gain" : "cell-big-loss" : "",
+        !this.spinning && this.lastRoll?.newAbility ? "jackpot-glow" : ""
+      ].filter(Boolean).join(" ");
+      return `
+      <div class="${cls}" data-stat="${key}">
+        <div class="reel-label" style="color:${color};">${label}</div>
+        <div class="reel-icon cell-value">${this.fmtSpinValue(v)}</div>
+      </div>`;
+    }
+    updateCellDomOnly() {
+      const cells = this.root.querySelectorAll(".slot-cell");
+      if (cells.length !== 6) return;
+      cells.forEach((cell) => {
+        const key = cell.dataset.stat;
+        const def = STAT_CELL_DEFS.find((d) => d.key === key);
+        if (!def) return;
+        const valueEl = cell.querySelector(".cell-value");
+        const v = this.spinDisplay[key];
+        if (valueEl) valueEl.textContent = this.fmtSpinValue(v);
+        const locked = this.spinLocked[key];
+        cell.classList.toggle("spinning", this.spinning && !locked);
+        const big = locked && this.isBigValue(key, v);
+        cell.classList.toggle("cell-big-gain", big && v >= 0);
+        cell.classList.toggle("cell-big-loss", big && v < 0);
+      });
+    }
+    slotCellsHtml() {
+      return `
+      <div class="slot-cells">
+        ${STAT_CELL_DEFS.map((d) => this.cellHtml(d.key, d.label, d.color)).join("")}
+      </div>`;
     }
     render() {
       let html = "";
@@ -2553,6 +2988,8 @@
         html = this.renderTitle();
       } else if (this.screen === "raising") {
         html = this.renderRaising();
+      } else if (this.screen === "decline") {
+        html = this.renderDecline();
       } else if (this.screen === "playing") {
         html = this.renderActionHud();
       } else if (this.screen === "clear" || this.screen === "gameover") {
@@ -2582,8 +3019,8 @@
              <span class="story-badge" style="font-size:13px;">\u30AF\u30EA\u30A2 ${this.records.clears}\u56DE</span>
            </div>` : "";
       const frontierHtml = this.frontierStage > 0 ? `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:6px;">
-             <span class="story-badge" style="font-size:13px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u5230\u9054\u30B9\u30C6\u30FC\u30B8 ${this.frontierStage} / 10</span>
-             <span class="story-badge" style="font-size:13px;">\u6B21\u306E\u51FA\u6483\u306F\u30B9\u30C6\u30FC\u30B8 ${Math.min(this.frontierStage + 1, 10)} \u304B\u3089</span>
+             <span class="story-badge" style="font-size:13px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u5230\u9054\u30B9\u30C6\u30FC\u30B8 ${this.frontierStage} / 9</span>
+             <span class="story-badge" style="font-size:13px;">\u6B21\u306E\u51FA\u6483\u306F\u30B9\u30C6\u30FC\u30B8 ${Math.min(this.frontierStage + 1, 9)} \u304B\u3089</span>
            </div>` : "";
       const diffBtn = (level) => `
       <button class="btn-game btn-sm btn-difficulty interactive" data-difficulty="${level}" style="padding:5px 10px;font-size:13px;${this.difficulty === level ? "background:linear-gradient(180deg,#ffd84d,#f59e0b);color:#4b2b14;" : "background:linear-gradient(180deg,#94a3b8,#64748b);"}">\u8A2D\u5B9A${level}</button>`;
@@ -2596,7 +3033,7 @@
         </div>
         <div style="margin-top:6px;font-size:11.5px;font-weight:700;color:#7d4822;line-height:1.5;">
           \u73FE\u5728\u306F\u8A2D\u5B9A${this.difficulty}\uFF1A\u5927\u5F53\u305F\u308A\u7D04${Math.round(DIFFICULTY_SETTINGS[this.difficulty].jackpotP * 100)}% / \u5E74\u3002
-          100\u6B73\u30B9\u30C6\u30FC\u30B8\u306E\u76EE\u5B89\u30E9\u30A4\u30F3\u306F \u653B\u6483${line100.atk}\u30FB\u4F53\u529B${line100.hp}\uFF08\u8001\u5316\u5F8C\u306E\u80FD\u529B\u3067\u5224\u5B9A\uFF09
+          100\u6B73\u30B9\u30C6\u30FC\u30B8\u306E\u76EE\u5B89\u30E9\u30A4\u30F3\u306F \u653B\u6483${line100.atk}\u30FB\u4F53\u529B${line100.hp}\u30FB\u9632\u5FA1${line100.def}\uFF08\u305D\u306E\u5E74\u9F62\u3067\u306E\u80FD\u529B\u3067\u5224\u5B9A\uFF09
         </div>
       </div>`;
       return `
@@ -2611,10 +3048,10 @@
             \u904B\u547D\u30B9\u30ED\u30C3\u30C8\u82F1\u96C4\u4F1D
           </h1>
           <p style="margin:0 0 10px;font-size:clamp(13px,2.2vw,15px);font-weight:700;line-height:1.45;color:#5c371c;">
-            \u751F\u307E\u308C\u305F\u77AC\u9593\u306E<b>1\u6B73</b>\u304B\u3089<b>15\u6B73</b>\u307E\u3067\u6BCE\u5E74\u30B9\u30ED\u30C3\u30C8\u3067\u80FD\u529B\u30AC\u30C1\u30E3\u3002<br/>
-            \u5927\u5F53\u305F\u308A\u3067\u7279\u6B8A\u80FD\u529B\u3092\u899A\u9192\u3057\u3001\u80B2\u3066\u305F\u82F1\u96C4\u3067\u30B9\u30C6\u30FC\u30B8\u3092\u99C6\u3051\u629C\u3051\u3088\u3046\u3002<br/>
-            \u30A2\u30AF\u30B7\u30E7\u30F3\u306F<b>\u30AA\u30FC\u30C8\u9032\u884C</b>\u3002\u82F1\u96C4\u306F\u6B73\u3092\u91CD\u306D\u308B\u3054\u3068\u306B\u8870\u3048\u3066\u3044\u304F\u2014\u2014<br/>
-            100\u6B73\u306E\u9650\u754C\u307E\u3067\u3001\u3069\u3053\u307E\u3067\u9032\u3081\u308B\u304B\u898B\u5C4A\u3051\u3088\u3046\u3002
+            \u751F\u307E\u308C\u305F\u77AC\u9593\u306E<b>1\u6B73</b>\u304B\u3089<b>20\u6B73</b>\u307E\u3067\u6BCE\u5E74\u30B9\u30ED\u30C3\u30C8\u3067\u80FD\u529B\u30AC\u30C1\u30E3\u300220\u6B73\u304C<b>\u5168\u76DB\u671F</b>\u3002<br/>
+            \u305D\u306E\u5F8C\u306F\u30D0\u30C8\u30EB\u3092\u7D4C\u308B\u3054\u3068\u306B<b>\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8</b>\u304C\u56DE\u308A\u3001\u80FD\u529B\u306F\u4E0B\u304C\u3063\u3066\u3044\u304F\u3002<br/>
+            \u3054\u304F\u7A00\u306B\u7279\u6B8A\u80FD\u529B\u304C\u767A\u73FE\u3059\u308B\u3002\u30A2\u30AF\u30B7\u30E7\u30F3\u306F<b>\u30AA\u30FC\u30C8\u9032\u884C</b>\u3001\u76F8\u624B\u306F\u5404\u5E74\u4EE3\u306E<b>\u30DC\u30B9</b>\u3002<br/>
+            \u5012\u308C\u308B\u82F1\u96C4\u3082\u3044\u308B\u3002\u7269\u8A9E\u306F\u4E16\u4EE3\u4EA4\u4EE3\u30EA\u30EC\u30FC\u3067\u7D9A\u3044\u3066\u3044\u304F\u2014\u2014100\u6B73\u307E\u3067\u898B\u5C4A\u3051\u3088\u3046\u3002
           </p>
           ${recHtml}
           ${frontierHtml}
@@ -2635,38 +3072,72 @@
       <div></div>
     `;
     }
-    renderRaising() {
+    statBarHtml(key, label, color, maxRef, deltas) {
       const h = this.hero;
       if (!h) return "";
-      const isDone = h.age >= 15;
-      const stageName = h.age <= 5 ? "\u4E73\u5150\u671F" : h.age <= 10 ? "\u5C11\u5E74\u671F" : isDone ? "\u82F1\u96C4\u30FB15\u6B73" : "\u9752\u5E74\u671F";
-      const bannerClass = this.lastRoll?.tier === "jackpot" ? "background:linear-gradient(90deg,#ffd84d,#ff9f1c);color:#4b2b14;" : this.lastRoll?.tier === "lucky" ? "background:linear-gradient(90deg,#fde047,#a3e635);color:#4b2b14;" : "background:#fff3d6;color:#5c371c;";
-      const bannerText = this.spinning ? "\u904B\u547D\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026" : this.lastRoll ? this.lastRoll.headline : "\u82F1\u96C4\u304C\u8A95\u751F\u3057\u305F\u3002\u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3057\u30661\u6B73\u305A\u3064\u6210\u9577\u3057\u3088\u3046";
+      const val = h.stats[key];
+      const pct = Math.min(100, Math.round(val / maxRef * 100));
+      const d = deltas ? deltas[key] : 0;
+      const dBadge = d !== 0 ? `<span style="color:${d > 0 ? "#d62839" : "#2563eb"};font-size:11px;margin-left:3px;">${d > 0 ? `+${d}` : d}</span>` : "";
+      return `
+      <div class="stat-row">
+        <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${color};margin-right:4px;"></span>${label}</span>
+        <div class="stat-track">
+          <div class="stat-fill" style="width:${pct}%;background:${color};"></div>
+        </div>
+        <span style="text-align:right;">${val}${dBadge}</span>
+      </div>`;
+    }
+    heroCardHtml(deltas) {
+      const h = this.hero;
+      if (!h) return "";
       const gradeColor = h.grade === "SSR" ? "#ff4d6d" : h.grade === "SS" ? "#f59e0b" : h.grade === "S" ? "#8b5cf6" : h.grade === "A" ? "#2563eb" : "#16a34a";
-      const deltas = this.lastRoll && !this.spinning ? this.lastRoll.statDeltas : null;
-      const statBar = (key, label, color, maxRef) => {
-        const val = h.stats[key];
-        const pct = Math.min(100, Math.round(val / maxRef * 100));
-        const d = deltas ? deltas[key] : 0;
-        const dBadge = d > 0 ? `<span style="color:#d62839;font-size:11px;margin-left:3px;">+${d}</span>` : "";
-        return `
-        <div class="stat-row">
-          <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${color};margin-right:4px;"></span>${label}</span>
-          <div class="stat-track">
-            <div class="stat-fill" style="width:${pct}%;background:${color};"></div>
-          </div>
-          <span style="text-align:right;">${val}${dBadge}</span>
-        </div>`;
-      };
       const abilityHtml = h.abilities.length > 0 ? h.abilities.map((id) => {
         const ab = ABILITIES[id];
         return `<span class="ability-chip" title="${this.esc(ab.shortDesc)}">${this.esc(ab.name)}</span>`;
-      }).join("") : '<span style="font-size:12px;color:#8c6239;font-weight:700;">\u307E\u3060\u306A\u3057\uFF08\u5927\u5F53\u305F\u308A\u3067\u7FD2\u5F97\uFF09</span>';
+      }).join("") : '<span style="font-size:12px;color:#8c6239;font-weight:700;">\u307E\u3060\u306A\u3057\uFF08\u30B9\u30ED\u30C3\u30C8\u3067\u6975\u7A00\u306B\u767A\u73FE\uFF09</span>';
+      return `
+      <div class="story-panel" style="padding:10px 12px;display:flex;flex-direction:column;gap:7px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-size:11px;font-weight:800;color:#8c6239;">\u82F1\u96C4</div>
+            <div style="font-size:16px;font-weight:900;color:#4b2b14;">${this.esc(h.name)}</div>
+          </div>
+          <div style="background:${gradeColor};color:#fff;border:3px solid #4b2b14;border-radius:12px;padding:3px 10px;font-weight:900;font-size:15px;box-shadow:0 3px 0 #4b2b14;">
+            \u30E9\u30F3\u30AF ${h.grade}
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          ${this.statBarHtml("hp", "\u4F53\u529B", "#ef4444", 200, deltas)}
+          ${this.statBarHtml("atk", "\u653B\u6483", "#f97316", 70, deltas)}
+          ${this.statBarHtml("def", "\u9632\u5FA1", "#78716c", 70, deltas)}
+          ${this.statBarHtml("spd", "\u7D20\u65E9\u3055", "#3b82f6", 70, deltas)}
+          ${this.statBarHtml("jmp", "\u30B8\u30E3\u30F3\u30D7", "#22c55e", 70, deltas)}
+          ${this.statBarHtml("luck", "\u904B", "#a855f7", 55, deltas)}
+        </div>
+
+        <div style="border-top:2px dashed #d6b88d;padding-top:6px;">
+          <div style="font-size:12px;font-weight:800;margin-bottom:5px;color:#5c371c;">\u7279\u6B8A\u80FD\u529B</div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;">
+            ${abilityHtml}
+          </div>
+        </div>
+      </div>`;
+    }
+    renderRaising() {
+      const h = this.hero;
+      if (!h) return "";
+      const isDone = h.age >= 20;
+      const stageName = h.age <= 5 ? "\u4E73\u5150\u671F" : h.age <= 10 ? "\u5C11\u5E74\u671F" : h.age <= 15 ? "\u9752\u5E74\u671F" : isDone ? "\u5168\u76DB\u671F" : "\u6210\u9577\u671F";
+      const bannerClass = this.lastRoll?.newAbility ? "background:linear-gradient(90deg,#f0abfc,#facc15);color:#4b2b14;" : this.lastRoll?.tier === "jackpot" ? "background:linear-gradient(90deg,#ffd84d,#ff9f1c);color:#4b2b14;" : this.lastRoll?.tier === "lucky" ? "background:linear-gradient(90deg,#fde047,#a3e635);color:#4b2b14;" : "background:#fff3d6;color:#5c371c;";
+      const bannerText = this.spinning ? "\u904B\u547D\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026" : this.lastRoll ? this.lastRoll.headline : "\u82F1\u96C4\u304C\u8A95\u751F\u3057\u305F\u3002\u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3057\u30661\u6B73\u305A\u3064\u6210\u9577\u3057\u3088\u3046";
+      const deltas = this.lastRoll && !this.spinning ? this.lastRoll.statDeltas : null;
       const bs = this.batchSummary;
       const batchHtml = bs && isDone ? `<div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:12px;padding:7px 10px;margin-top:8px;font-size:12.5px;font-weight:800;color:#5c371c;line-height:1.55;">
-             <span style="color:#d62839;">15\u6B73\u307E\u3067\u306E\u6210\u9577\u307E\u3068\u3081\uFF08${bs.years}\u5E74\u5206\uFF09</span><br/>
-             \u4F53\u529B +${bs.statGains.hp} / \u653B\u6483 +${bs.statGains.atk} / \u7D20\u65E9\u3055 +${bs.statGains.spd} / \u30B8\u30E3\u30F3\u30D7 +${bs.statGains.jmp} / \u904B +${bs.statGains.luck}<br/>
-             \u5F53\u305F\u308A ${bs.luckyCount}\u56DE \u30FB \u5927\u5F53\u305F\u308A ${bs.jackpotCount}\u56DE${bs.abilitiesGained.length > 0 ? ` \u30FB \u899A\u9192\uFF1A ${bs.abilitiesGained.map((id) => this.esc(ABILITIES[id].name)).join("\u3001")}` : ""}
+             <span style="color:#d62839;">20\u6B73\u307E\u3067\u306E\u6210\u9577\u307E\u3068\u3081\uFF08${bs.years}\u5E74\u5206\uFF09</span><br/>
+             \u4F53\u529B +${bs.statGains.hp} / \u653B\u6483 +${bs.statGains.atk} / \u9632\u5FA1 +${bs.statGains.def} / \u7D20\u65E9\u3055 +${bs.statGains.spd} / \u30B8\u30E3\u30F3\u30D7 +${bs.statGains.jmp} / \u904B +${bs.statGains.luck}<br/>
+             \u5F53\u305F\u308A ${bs.luckyCount}\u56DE \u30FB \u5927\u5F53\u305F\u308A ${bs.jackpotCount}\u56DE${bs.abilitiesGained.length > 0 ? ` \u30FB \u767A\u73FE\uFF1A ${bs.abilitiesGained.map((id) => this.esc(ABILITIES[id].name)).join("\u3001")}` : ""}
            </div>` : "";
       const controlsHtml = isDone ? `
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -2689,7 +3160,7 @@
             \u9AD8\u901F\u80B2\u6210
           </button>
           <button id="btn-skip15" class="btn-game btn-blue btn-sm" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
-            \u4E00\u6C17\u306B15\u6B73
+            \u4E00\u6C17\u306B20\u6B73
           </button>
           <button id="btn-rebirth" class="btn-game btn-purple btn-sm" style="grid-column:1 / -1;" ${this.spinning ? "disabled" : ""}>
             \u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09
@@ -2698,7 +3169,7 @@
       return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="story-badge" style="font-size:14px;">${h.age}\u6B73 / 15\u6B73\uFF08${stageName}\uFF09</span>
+          <span class="story-badge" style="font-size:14px;">\u5E74\u9F62\uFF1A ${h.age}\u6B73 / 20\u6B73\uFF08${stageName}\uFF09</span>
           <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u8EE2\u751F ${h.rebirths}\u56DE</span>
           <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u96E3\u6613\u5EA6 \u8A2D\u5B9A${this.difficulty}</span>
         </div>
@@ -2716,15 +3187,7 @@
             <div style="text-align:center;color:#fff8e7;font-weight:900;font-size:15px;text-shadow:0 2px 0 #4b2b14;margin-bottom:6px;">
               \u904B\u547D\u306E\u6210\u9577\u30B9\u30ED\u30C3\u30C8
             </div>
-            <div class="slot-reels-row">
-              ${this.reelDisplay.map(
-        (sym) => `
-                  <div class="slot-reel ${this.spinning ? "spinning" : ""} ${!this.spinning && this.lastRoll?.tier === "jackpot" ? "jackpot-glow" : ""}">
-                    <div class="reel-icon">${sym.icon}</div>
-                    <div class="reel-label">${sym.label}</div>
-                  </div>`
-      ).join("")}
-            </div>
+            ${this.slotCellsHtml()}
             <div style="${bannerClass}border:3px solid #4b2b14;border-radius:12px;padding:6px 10px;margin:8px 0;font-size:12.5px;font-weight:800;text-align:center;min-height:34px;display:flex;align-items:center;justify-content:center;">
               ${this.esc(bannerText)}
             </div>
@@ -2732,32 +3195,7 @@
           </div>
 
           <!-- Hero Status Card -->
-          <div class="story-panel" style="padding:10px 12px;display:flex;flex-direction:column;gap:7px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <div>
-                <div style="font-size:11px;font-weight:800;color:#8c6239;">\u80B2\u6210\u4E2D\u306E\u82F1\u96C4</div>
-                <div style="font-size:16px;font-weight:900;color:#4b2b14;">${this.esc(h.name)}</div>
-              </div>
-              <div style="background:${gradeColor};color:#fff;border:3px solid #4b2b14;border-radius:12px;padding:3px 10px;font-weight:900;font-size:15px;box-shadow:0 3px 0 #4b2b14;">
-                \u30E9\u30F3\u30AF ${h.grade}
-              </div>
-            </div>
-
-            <div style="display:flex;flex-direction:column;gap:5px;">
-              ${statBar("hp", "\u4F53\u529B", "#ef4444", 180)}
-              ${statBar("atk", "\u653B\u6483", "#f97316", 65)}
-              ${statBar("spd", "\u7D20\u65E9\u3055", "#3b82f6", 65)}
-              ${statBar("jmp", "\u30B8\u30E3\u30F3\u30D7", "#22c55e", 65)}
-              ${statBar("luck", "\u904B", "#a855f7", 65)}
-            </div>
-
-            <div style="border-top:2px dashed #d6b88d;padding-top:6px;">
-              <div style="font-size:12px;font-weight:800;margin-bottom:5px;color:#5c371c;">\u7279\u6B8A\u80FD\u529B</div>
-              <div style="display:flex;flex-wrap:wrap;gap:5px;">
-                ${abilityHtml}
-              </div>
-            </div>
-          </div>
+          ${this.heroCardHtml(deltas)}
         </div>
       </div>
 
@@ -2768,12 +3206,69 @@
       </div>
     `;
     }
+    renderDecline() {
+      const h = this.hero;
+      if (!h) return "";
+      const bannerClass = this.lastRoll?.newAbility ? "background:linear-gradient(90deg,#f0abfc,#facc15);color:#4b2b14;" : "background:#e8ecf7;color:#33415e;";
+      const bannerText = this.spinning ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026" : this.declineDone && this.lastRoll ? this.lastRoll.headline : "\u30D0\u30C8\u30EB\u3092\u7D42\u3048\u305F\u82F1\u96C4\u306B\u3001\u8870\u3048\u306E\u523B\u304C\u8A2A\u308C\u308B\u3002\u30B9\u30ED\u30C3\u30C8\u304C\u4E0B\u304C\u308A\u5E45\u3092\u6C7A\u3081\u308B";
+      const deltas = this.lastRoll && !this.spinning && this.declineDone ? this.lastRoll.statDeltas : null;
+      const controlsHtml = this.declineDone ? `
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;">
+          <button id="btn-decline-next" class="btn-game btn-green" style="font-size:17px;padding:10px;">
+            \u6B21\u306E\u30B9\u30C6\u30FC\u30B8\u3078\u51FA\u6483\uFF08${this.declineToAge}\u6B73\uFF09
+          </button>
+          <button id="btn-title" class="btn-game btn-slate btn-sm">
+            \u30BF\u30A4\u30C8\u30EB\u3078\uFF08\u3053\u306E\u30E9\u30F3\u306F\u3053\u3053\u307E\u3067\uFF09
+          </button>
+        </div>` : `
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;">
+          <button id="btn-decline-spin" class="btn-game btn-primary" style="font-size:17px;padding:10px;" ${this.spinning ? "disabled" : ""}>
+            \u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3059
+          </button>
+          <div style="font-size:12px;font-weight:700;color:#e8ecf7;text-align:center;line-height:1.5;">
+            6\u3064\u306E\u80FD\u529B\u3059\u3079\u3066\u306B\u4E0B\u304C\u308A\u5E45\u304C\u51FA\u307E\u3059\u3002\u3054\u304F\u7A00\u306B\u3001\u8870\u3048\u306E\u4E2D\u3067\u7279\u6B8A\u80FD\u529B\u304C\u767A\u73FE\u3057\u307E\u3059
+          </div>
+        </div>`;
+      return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="story-badge" style="font-size:14px;">\u5E74\u9F62\uFF1A ${this.declineFromAge}\u6B73 \u2192 ${this.declineToAge}\u6B73</span>
+          <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#c7d2fe,#818cf8);">\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8</span>
+          <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u96E3\u6613\u5EA6 \u8A2D\u5B9A${this.difficulty}</span>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-mute" class="btn-game btn-slate btn-sm">${this.muted ? "\u97F3\u30AA\u30D5" : "\u97F3\u30AA\u30F3"}</button>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:flex-end;flex:1;padding:4px 0;">
+        <div class="raising-grid" style="display:grid;grid-template-columns:minmax(265px,360px) minmax(255px,330px);gap:10px;width:min(710px,100%);align-items:start;">
+          <!-- Decline Slot -->
+          <div class="slot-cabinet decline-cabinet">
+            <div style="text-align:center;color:#eef2ff;font-weight:900;font-size:15px;text-shadow:0 2px 0 #1e2440;margin-bottom:6px;">
+              \u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8
+            </div>
+            ${this.slotCellsHtml()}
+            <div style="${bannerClass}border:3px solid #1e2440;border-radius:12px;padding:6px 10px;margin:8px 0;font-size:12.5px;font-weight:800;text-align:center;min-height:34px;display:flex;align-items:center;justify-content:center;">
+              ${this.esc(bannerText)}
+            </div>
+            ${controlsHtml}
+          </div>
+
+          <!-- Hero Status Card -->
+          ${this.heroCardHtml(deltas)}
+        </div>
+      </div>
+
+      <div></div>
+    `;
+    }
     renderActionHud() {
       const h = this.hero;
       const st = this.actionState;
       if (!h || !st) return "";
       const hpPct = Math.max(0, Math.min(100, Math.round(st.hp / Math.max(1, st.maxHp) * 100)));
-      const progPct = Math.round(st.progress * 100);
+      const bossPct = Math.max(0, Math.min(100, Math.round(st.bossHp / Math.max(1, st.bossMaxHp) * 100)));
       const abilityIcons = h.abilities.map((id) => `<span title="${this.esc(ABILITIES[id].name)}">${ABILITIES[id].icon}</span>`).join(" ");
       const pauseOverlay = this.paused ? `
         <div class="modal-backdrop">
@@ -2793,16 +3288,18 @@
       <button class="btn-game btn-sm btn-speed interactive" data-speed="${m}" style="${st.speed === m ? "background:linear-gradient(180deg,#ffd84d,#f59e0b);color:#4b2b14;" : "background:linear-gradient(180deg,#94a3b8,#64748b);"}">${label}</button>`;
       return `
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-        <!-- Top Left: Hero HP & Stats -->
-        <div class="story-panel" style="padding:8px 12px;min-width:210px;max-width:280px;">
+        <!-- Top Left: Hero HP & labelled status rows. Each field is on
+             its own line with an explicit label, so numbers can never
+             run together (the old "10100\u6B73" bug). -->
+        <div class="story-panel" style="padding:8px 12px;min-width:220px;max-width:290px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:900;">
             <span>${this.esc(h.name)}</span>
-            <span style="color:#d62839;">${h.grade}</span>
+            <span style="color:#d62839;">\u30E9\u30F3\u30AF ${h.grade}</span>
           </div>
-          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:#5c371c;">
-            <span>\u30B9\u30C6\u30FC\u30B8 ${st.stage} / 10</span>
-            <span>${h.age}\u6B73</span>
-            <span>\u30AA\u30FC\u30C8\u9032\u884C</span>
+          <div style="display:flex;flex-direction:column;gap:1px;font-size:12.5px;font-weight:800;color:#5c371c;margin-top:2px;">
+            <div>\u30B9\u30C6\u30FC\u30B8\uFF1A ${st.stage} / 9</div>
+            <div>\u5E74\u9F62\uFF1A ${h.age}\u6B73</div>
+            <div>\u72B6\u614B\uFF1A \u30AA\u30FC\u30C8\u9032\u884C\u4E2D</div>
           </div>
           <div class="stat-track" style="height:15px;margin:5px 0 4px;">
             <div id="hud-hp-fill" class="stat-fill" style="width:${hpPct}%;background:linear-gradient(90deg,#ef4444,#22c55e);"></div>
@@ -2813,11 +3310,12 @@
           </div>
         </div>
 
-        <!-- Top Center: Stage Goal Progress -->
-        <div class="story-panel" style="padding:6px 12px;min-width:160px;text-align:center;">
-          <div id="hud-prog-text" style="font-size:12px;font-weight:800;">${st.totalFoes ? `\u6483\u7834 ${st.defeated} / ${st.totalFoes}\u4F53` : `\u6483\u7834 ${st.defeated}\u4F53`}</div>
-          <div class="stat-track" style="height:10px;margin-top:4px;width:150px;">
-            <div id="hud-prog-fill" class="stat-fill" style="width:${progPct}%;background:linear-gradient(90deg,#38bdf8,#facc15);"></div>
+        <!-- Top Center: Boss HP -->
+        <div class="story-panel" style="padding:6px 12px;min-width:180px;text-align:center;">
+          <div style="font-size:12.5px;font-weight:900;color:#7f1d1d;">\u30DC\u30B9\uFF1A ${this.esc(st.bossName)}</div>
+          <div id="hud-boss-text" style="font-size:12px;font-weight:800;">\u30DC\u30B9HP ${st.bossHp} / ${st.bossMaxHp}</div>
+          <div class="stat-track" style="height:10px;margin-top:4px;width:170px;">
+            <div id="hud-boss-fill" class="stat-fill" style="width:${bossPct}%;background:linear-gradient(90deg,#ef4444,#f97316);"></div>
           </div>
         </div>
 
@@ -2841,26 +3339,35 @@
       const st = this.actionState;
       if (!h || !st) return "";
       const isClear = this.screen === "clear";
+      const handoverHtml = !isClear ? `<div style="background:#eef2ff;border:3px solid #33415e;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:800;color:#33415e;line-height:1.55;">
+           ${this.esc(h.name)}\u306F ${h.age}\u6B73\u3001\u30B9\u30C6\u30FC\u30B8 ${st.stage} \u3067\u5012\u308C\u305F\u3002<br/>
+           \u5230\u9054\u8A18\u9332\u306F\u6B21\u306E\u4E16\u4EE3\u3078\u53D7\u3051\u7D99\u304C\u308C\u307E\u3059\uFF08\u5230\u9054\u30B9\u30C6\u30FC\u30B8 ${this.frontierStage} / 9\uFF09\u3002<br/>
+           \u6557\u5317\u306F\u7D42\u308F\u308A\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u6B21\u306E\u82F1\u96C4\u3092\u80B2\u3066\u3088\u3046\u3002
+         </div>` : "";
       return `
       <div class="modal-backdrop">
         <div class="story-panel modal-card" style="max-width:440px;text-align:center;">
           <div class="story-badge" style="align-self:center;font-size:14px;">
-            ${isClear ? "\u30B9\u30C6\u30FC\u30B8\u30AF\u30EA\u30A2" : "\u529B\u5C3D\u304D\u3066\u3057\u307E\u3063\u305F\u2026"}
+            ${isClear ? "\u30DC\u30B9\u6483\u7834\u30FB\u30B9\u30C6\u30FC\u30B8\u30AF\u30EA\u30A2" : "\u82F1\u96C4\u306F\u5012\u308C\u305F\u2026"}
           </div>
           <h2 style="margin:2px 0;font-size:28px;color:${isClear ? "#1ea653" : "#d62839"};">
-            ${isClear ? "\u304A\u3081\u3067\u3068\u3046\u3002\u82F1\u96C4\u306E\u52DD\u5229" : "\u30C9\u30F3\u30DE\u30A4\u3002\u307E\u305F\u6311\u6226\u3057\u3088\u3046"}
+            ${isClear ? "\u304A\u3081\u3067\u3068\u3046\u3002\u82F1\u96C4\u306E\u52DD\u5229" : "\u3053\u3053\u3067\u529B\u5C3D\u304D\u305F"}
           </h2>
-          <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-weight:800;font-size:14px;">
-            <div>\u30B9\u30B3\u30A2: ${st.score}</div>
-            <div>\u30B3\u30A4\u30F3: ${st.coins}</div>
-            <div>\u6483\u7834\u6570: ${st.defeated}\u4F53</div>
-            <div>\u30BF\u30A4\u30E0: ${st.timeSec.toFixed(1)}\u79D2</div>
-            <div>\u30B9\u30C6\u30FC\u30B8: ${st.stage} / 10</div>
-            <div>\u5E74\u9F62: ${h.age}\u6B73</div>
+          <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-weight:800;font-size:14px;text-align:left;">
+            <div>\u30B9\u30B3\u30A2\uFF1A ${st.score}</div>
+            <div>\u30B3\u30A4\u30F3\uFF1A ${st.coins}</div>
+            <div>\u30DC\u30B9\uFF1A ${isClear ? "\u6483\u7834" : `\u6B8B\u308AHP ${st.bossHp}`}</div>
+            <div>\u30BF\u30A4\u30E0\uFF1A ${st.timeSec.toFixed(1)}\u79D2</div>
+            <div>\u30B9\u30C6\u30FC\u30B8\uFF1A ${st.stage} / 9</div>
+            <div>\u5E74\u9F62\uFF1A ${h.age}\u6B73</div>
           </div>
+          ${handoverHtml}
           ${isClear && this.legendClear ? `<p style="font-weight:900;margin:8px 0 0;color:#b45309;font-size:17px;">\u4F1D\u8AAC\u9054\u6210\u3002100\u6B73\u306E\u9650\u754C\u3092\u6226\u3044\u629C\u304D\u307E\u3057\u305F</p>` : ""}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
-            ${isClear && !this.legendClear ? `<button id="btn-next-stage" class="btn-game btn-green interactive" style="grid-column:1 / -1;">
+            ${isClear && this.agingNext ? `<button id="btn-to-decline" class="btn-game btn-purple interactive" style="grid-column:1 / -1;">
+                  \u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3078\u9032\u3080\uFF08${this.nextAge}\u6B73\u3078\uFF09
+                </button>` : ""}
+            ${isClear && !this.legendClear && !this.agingNext ? `<button id="btn-next-stage" class="btn-game btn-green interactive" style="grid-column:1 / -1;">
                   \u6B21\u306E\u30B9\u30C6\u30FC\u30B8\u3078\uFF08${this.nextAge}\u6B73\uFF09
                 </button>` : ""}
             <button id="btn-retry-action" class="btn-game btn-green interactive" style="grid-column:1 / -1;">
@@ -2882,7 +3389,7 @@
     }
     renderSavesModal() {
       const listHtml = this.savedHeroes.length === 0 ? `<div style="text-align:center;padding:24px;font-weight:700;color:#7d4822;">
-             \u307E\u3060\u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u304C\u3044\u307E\u305B\u3093\u3002<br/>15\u6B73\u307E\u3067\u80B2\u3066\u3066\u300C\u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6\u300D\u3067\u4FDD\u5B58\u3057\u3088\u3046\uFF01
+             \u307E\u3060\u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u304C\u3044\u307E\u305B\u3093\u3002<br/>20\u6B73\u307E\u3067\u80B2\u3066\u3066\u300C\u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6\u300D\u3067\u4FDD\u5B58\u3057\u3088\u3046\uFF01
            </div>` : this.savedHeroes.map(
         (sh) => `
               <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
@@ -2892,7 +3399,7 @@
                     <span>${this.esc(sh.name)}</span>
                   </div>
                   <div style="font-size:12px;font-weight:700;color:#5c371c;margin-top:4px;">
-                    \u4F53${sh.stats.hp} \u653B${sh.stats.atk} \u901F${sh.stats.spd} \u8DF3${sh.stats.jmp} \u904B${sh.stats.luck}
+                    \u4F53${sh.stats.hp} \u653B${sh.stats.atk} \u9632${sh.stats.def} \u901F${sh.stats.spd} \u8DF3${sh.stats.jmp} \u904B${sh.stats.luck}
                   </div>
                   <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">
                     ${sh.abilities.map((id) => `<span class="ability-chip" style="font-size:11px;padding:2px 7px;">${ABILITIES[id].name}</span>`).join("")}
@@ -2987,6 +3494,9 @@
       on("btn-resume", () => this.cb.onTogglePause());
       on("btn-retry-action", () => this.cb.onRetryAction());
       on("btn-next-stage", () => this.cb.onNextStage());
+      on("btn-to-decline", () => this.cb.onEnterDecline());
+      on("btn-decline-spin", () => this.cb.onDeclineSpin());
+      on("btn-decline-next", () => this.cb.onNextStage());
       this.root.querySelectorAll(".btn-speed").forEach((el) => {
         el.addEventListener("click", () => {
           const m = Number(el.dataset.speed ?? 1);
@@ -3052,8 +3562,17 @@
       this.batchSummary = null;
       this.nextHero = null;
       this.nextStage = 1;
-      this.nextAge = 15;
+      this.nextAge = 20;
       this.legendClear = false;
+      // Round-3 flow state: growth rolls are computed at spin start (so the
+      // slot cells can roll/lock onto known values), and frontier clears now
+      // route through the decline slot before the next stage.
+      this.pendingGrowthRoll = null;
+      this.pendingDecline = null;
+      this.pendingDeclineRoll = null;
+      this.declineSpinning = false;
+      this.declineSpinRemainingSec = 0;
+      this.agingNext = false;
       installAntiZoomGuards();
       const uiRoot = document.getElementById("ui-root");
       if (!uiRoot) throw new Error("#ui-root missing");
@@ -3101,6 +3620,8 @@
         onTogglePause: () => this.togglePause(),
         onRetryAction: () => this.launchAction(this.currentHero, this.currentStage),
         onNextStage: () => this.launchNextStage(),
+        onEnterDecline: () => this.enterDecline(),
+        onDeclineSpin: () => this.declineSpin(),
         onSpeedChange: (m) => this.setSpeed(m),
         onDifficultyChange: (level) => {
           this.difficulty = Math.min(6, Math.max(1, Math.floor(level)));
@@ -3155,7 +3676,7 @@
         if (this.screen === "raising" && (e.code === "Space" || e.code === "Enter")) {
           if (document.activeElement?.tagName === "INPUT") return;
           if (!this.spinning && !this.autoSpinning) {
-            if (this.currentHero.age < 15) {
+            if (this.currentHero.age < PEAK_AGE) {
               this.spinOnce();
             } else {
               this.launchAction(this.currentHero);
@@ -3228,6 +3749,15 @@
       this.autoSpinning = false;
     }
     tickRaising(dt) {
+      if (this.screen === "decline") {
+        if (this.declineSpinning) {
+          this.declineSpinRemainingSec -= dt;
+          if (this.declineSpinRemainingSec <= 0) {
+            this.finishDeclineSpin();
+          }
+        }
+        return;
+      }
       if (this.screen !== "raising") return;
       if (this.spinning) {
         this.reelFlickerSec += dt;
@@ -3243,17 +3773,25 @@
       }
     }
     finishSingleSpin() {
-      const { hero, result } = rollOneYear(this.currentHero, this.difficulty);
+      const pending = this.pendingGrowthRoll;
+      if (!pending) {
+        this.spinning = false;
+        return;
+      }
+      this.pendingGrowthRoll = null;
+      const { hero, result } = pending;
       this.currentHero = hero;
       this.spinning = false;
       this.spinRemainingSec = 0;
       audio.playSfx("reel_stop", 0.4);
-      if (result.tier === "jackpot") audio.playSfx("jackpot", 0.65);
+      if (result.newAbility) audio.playSfx("jackpot", 0.7);
+      else if (result.tier === "jackpot") audio.playSfx("jackpot", 0.65);
       else if (result.tier === "lucky") audio.playSfx("roll_lucky", 0.55);
       else audio.playSfx("roll_normal", 0.45);
       const rs = this.getRaisingScene();
       rs?.setHeroAge(hero.age);
-      rs?.celebrateRoll(result.tier);
+      if (result.newAbility) rs?.celebrateRoll("jackpot");
+      else rs?.celebrateRoll(result.tier);
       this.ui.setState({
         hero: this.currentHero,
         lastRoll: result,
@@ -3261,20 +3799,21 @@
       });
     }
     stepAutoSpin() {
-      if (this.currentHero.age >= 15) {
+      if (this.currentHero.age >= PEAK_AGE) {
         this.stopSpinTimers();
         this.ui.setState({ autoSpinning: false });
         return;
       }
       const { hero, result } = rollOneYear(this.currentHero, this.difficulty);
       this.currentHero = hero;
-      if (result.tier === "jackpot") audio.playSfx("jackpot", 0.6);
+      if (result.newAbility || result.tier === "jackpot") audio.playSfx("jackpot", 0.6);
       else if (result.tier === "lucky") audio.playSfx("roll_lucky", 0.45);
       else audio.playSfx("tick", 0.35);
       const rs = this.getRaisingScene();
       rs?.setHeroAge(hero.age);
-      if (result.tier !== "normal") rs?.celebrateRoll(result.tier);
-      if (hero.age >= 15) {
+      if (result.newAbility) rs?.celebrateRoll("jackpot");
+      else if (result.tier !== "normal") rs?.celebrateRoll(result.tier);
+      if (hero.age >= PEAK_AGE) {
         this.stopSpinTimers();
       } else {
         this.autoRemainingSec = 0.16;
@@ -3283,7 +3822,7 @@
         hero: this.currentHero,
         lastRoll: result,
         spinning: false,
-        autoSpinning: hero.age < 15
+        autoSpinning: hero.age < PEAK_AGE
       });
     }
     startRaising(isRebirth) {
@@ -3303,6 +3842,11 @@
       this.paused = false;
       this.clearsThisRun = 0;
       this.batchSummary = null;
+      this.pendingGrowthRoll = null;
+      this.pendingDecline = null;
+      this.pendingDeclineRoll = null;
+      this.declineSpinning = false;
+      this.agingNext = false;
       if (this.phaserGame.scene.isActive("ActionScene")) {
         this.phaserGame.scene.stop("ActionScene");
       }
@@ -3319,49 +3863,124 @@
         autoSpinning: false,
         modal: "none",
         batchSummary: null,
-        difficulty: this.difficulty
+        difficulty: this.difficulty,
+        agingNext: false,
+        declineDone: false
       });
     }
     spinOnce() {
-      if (this.spinning || this.currentHero.age >= 15) return;
+      if (this.spinning || this.currentHero.age >= PEAK_AGE) return;
       audio.unlock();
+      this.pendingGrowthRoll = rollOneYear(this.currentHero, this.difficulty);
       this.spinning = true;
-      this.spinRemainingSec = 0.42;
+      this.spinRemainingSec = 1.5;
       this.reelFlickerSec = 0;
       audio.playSfx("tick", 0.45);
       this.getRaisingScene();
-      this.ui.setState({ spinning: true });
+      this.ui.setState({ spinning: true, lastRoll: this.pendingGrowthRoll.result });
     }
     startAutoSpin() {
-      if (this.spinning || this.autoSpinning || this.currentHero.age >= 15) return;
+      if (this.spinning || this.autoSpinning || this.currentHero.age >= PEAK_AGE) return;
       audio.unlock();
       this.autoSpinning = true;
       this.getRaisingScene();
       this.stepAutoSpin();
     }
     skipToAge15() {
-      if (this.spinning || this.autoSpinning || this.currentHero.age >= 15) return;
+      if (this.spinning || this.autoSpinning || this.currentHero.age >= PEAK_AGE) return;
       audio.unlock();
       const before = this.currentHero;
       const results = [];
       let lastResult = null;
-      while (this.currentHero.age < 15) {
+      while (this.currentHero.age < PEAK_AGE) {
         const rolled = rollOneYear(this.currentHero, this.difficulty);
         this.currentHero = rolled.hero;
         lastResult = rolled.result;
         results.push(rolled.result);
       }
       this.batchSummary = summarizeBatch(before, this.currentHero, results);
-      audio.playSfx(this.batchSummary.jackpotCount > 0 ? "jackpot" : "roll_lucky", 0.6);
+      audio.playSfx(
+        this.batchSummary.jackpotCount > 0 || this.batchSummary.abilitiesGained.length > 0 ? "jackpot" : "roll_lucky",
+        0.6
+      );
       const rs = this.getRaisingScene();
-      rs?.setHeroAge(15);
-      rs?.celebrateRoll(this.batchSummary.jackpotCount > 0 ? "jackpot" : "lucky");
+      rs?.setHeroAge(PEAK_AGE);
+      rs?.celebrateRoll(
+        this.batchSummary.jackpotCount > 0 || this.batchSummary.abilitiesGained.length > 0 ? "jackpot" : "lucky"
+      );
       this.ui.setState({
         hero: this.currentHero,
         lastRoll: lastResult,
         spinning: false,
         autoSpinning: false,
         batchSummary: this.batchSummary
+      });
+    }
+    // ---- Decline flow: after a frontier clear, the hero spins the
+    // decline slot (all six stats lose value) before the next stage. ----
+    enterDecline() {
+      if (!this.pendingDecline) return;
+      audio.unlock();
+      audio.playSfx("click");
+      const { fromAge, toAge } = this.pendingDecline;
+      this.screen = "decline";
+      this.declineSpinning = false;
+      this.pendingDeclineRoll = null;
+      if (this.phaserGame.scene.isActive("ActionScene")) {
+        this.phaserGame.scene.stop("ActionScene");
+      }
+      if (!this.phaserGame.scene.isActive("RaisingScene")) {
+        this.phaserGame.scene.start("RaisingScene");
+      }
+      this.getRaisingScene()?.setHeroAge(fromAge);
+      audio.playBgm("raising");
+      this.ui.setState({
+        screen: "decline",
+        hero: this.currentHero,
+        lastRoll: null,
+        spinning: false,
+        modal: "none",
+        declineFromAge: fromAge,
+        declineToAge: toAge,
+        declineDone: false,
+        agingNext: false
+      });
+    }
+    declineSpin() {
+      if (!this.pendingDecline || this.declineSpinning || this.pendingDeclineRoll) return;
+      audio.unlock();
+      const { fromAge, toAge } = this.pendingDecline;
+      this.pendingDeclineRoll = rollDeclineYear(this.currentHero, fromAge, toAge);
+      this.declineSpinning = true;
+      this.declineSpinRemainingSec = 1.5;
+      audio.playSfx("tick", 0.45);
+      this.getRaisingScene();
+      this.ui.setState({ spinning: true, lastRoll: this.pendingDeclineRoll.result });
+    }
+    finishDeclineSpin() {
+      const pending = this.pendingDeclineRoll;
+      if (!pending || !this.pendingDecline) {
+        this.declineSpinning = false;
+        return;
+      }
+      const { toAge } = this.pendingDecline;
+      this.declineSpinning = false;
+      this.declineSpinRemainingSec = 0;
+      this.currentHero = pending.hero;
+      this.nextHero = pending.hero;
+      this.pendingDecline = null;
+      this.pendingDeclineRoll = null;
+      audio.playSfx("reel_stop", 0.4);
+      if (pending.result.newAbility) audio.playSfx("jackpot", 0.7);
+      else audio.playSfx("roll_normal", 0.4);
+      const rs = this.getRaisingScene();
+      rs?.setHeroAge(toAge);
+      if (pending.result.newAbility) rs?.celebrateRoll("jackpot");
+      this.ui.setState({
+        hero: this.currentHero,
+        lastRoll: pending.result,
+        spinning: false,
+        declineDone: true
       });
     }
     launchAction(hero, stageIndex) {
@@ -3411,25 +4030,29 @@
               this.legendClear = wasAge100;
               this.nextAge = ageAfterClears(this.clearsThisRun);
               this.nextStage = Math.min(this.currentStage + 1, MAX_STAGE);
-              this.nextHero = wasAge100 ? null : applyAgingStep(activeHero, activeHero.age, this.nextAge);
+              this.agingNext = !wasAge100;
+              this.pendingDecline = wasAge100 ? null : { fromAge: activeHero.age, toAge: this.nextAge };
+              this.nextHero = null;
+              this.currentHero = activeHero;
             } else {
               this.legendClear = false;
+              this.agingNext = false;
+              this.pendingDecline = null;
               this.nextAge = activeHero.age;
               this.nextStage = Math.min(this.currentStage + 1, MAX_STAGE);
               this.nextHero = activeHero;
-            }
-            if (this.nextHero) {
-              this.currentHero = this.nextHero;
+              this.currentHero = activeHero;
             }
             this.ui.setState({
               screen: "clear",
-              hero: this.nextHero ?? activeHero,
+              hero: activeHero,
               actionState: st,
               records: this.records,
               frontierStage: this.frontierStage,
               currentStage: this.currentStage,
               nextAge: this.nextAge,
-              legendClear: this.legendClear
+              legendClear: this.legendClear,
+              agingNext: this.agingNext
             });
           },
           onGameOver: (st, activeHero) => {
@@ -3459,7 +4082,9 @@
         hero,
         paused: false,
         modal: "none",
-        currentStage: this.currentStage
+        currentStage: this.currentStage,
+        agingNext: false,
+        declineDone: false
       });
     }
     togglePause() {
@@ -3474,6 +4099,10 @@
       setTouchControls(null);
       this.screen = "title";
       this.paused = false;
+      this.pendingDecline = null;
+      this.pendingDeclineRoll = null;
+      this.declineSpinning = false;
+      this.agingNext = false;
       if (this.phaserGame.scene.isActive("ActionScene")) {
         this.phaserGame.scene.stop("ActionScene");
       }
@@ -3485,7 +4114,9 @@
       this.ui.setState({
         screen: "title",
         paused: false,
-        modal: "none"
+        modal: "none",
+        agingNext: false,
+        declineDone: false
       });
     }
     registerDebugHandle() {
