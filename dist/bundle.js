@@ -1007,24 +1007,36 @@
     "\u661F\u306E\u5B50",
     "\u8987\u8005"
   ];
-  var AGE_LADDER = [17, 27, 37, 47, 57, 67, 77, 87, 100];
-  var MAX_STAGE = AGE_LADDER.length;
+  var AGE_LADDER = [17, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  var MAX_STAGE = 9;
   var PEAK_AGE = 17;
   var START_AGE = 9;
   function agingMultiplier(age) {
-    if (age <= 20) return { stats: 1, luck: 1 };
-    if (age <= 30) return { stats: 0.97, luck: 0.99 };
-    if (age <= 40) return { stats: 0.92, luck: 0.97 };
-    if (age <= 50) return { stats: 0.85, luck: 0.95 };
-    if (age <= 60) return { stats: 0.76, luck: 0.92 };
-    if (age <= 70) return { stats: 0.65, luck: 0.9 };
-    if (age <= 80) return { stats: 0.52, luck: 0.88 };
-    if (age <= 90) return { stats: 0.38, luck: 0.85 };
-    return { stats: 0.24, luck: 0.82 };
+    if (age <= 17) return { stats: 1, luck: 1 };
+    if (age <= 20) return { stats: 0.97, luck: 0.99 };
+    if (age <= 30) return { stats: 0.92, luck: 0.97 };
+    if (age <= 40) return { stats: 0.85, luck: 0.95 };
+    if (age <= 50) return { stats: 0.76, luck: 0.92 };
+    if (age <= 60) return { stats: 0.65, luck: 0.9 };
+    if (age <= 70) return { stats: 0.52, luck: 0.88 };
+    if (age <= 80) return { stats: 0.4, luck: 0.86 };
+    if (age <= 90) return { stats: 0.31, luck: 0.84 };
+    return { stats: 0.2328, luck: 0.82 };
+  }
+  function ageLadderIndex(age) {
+    let idx = -1;
+    for (let i = 0; i < AGE_LADDER.length; i++) {
+      if (AGE_LADDER[i] <= age) idx = i;
+    }
+    return idx;
+  }
+  function nextAgeAfter(age) {
+    const idx = ageLadderIndex(age);
+    return AGE_LADDER[Math.min(idx + 1, AGE_LADDER.length - 1)];
   }
   function stageMonsterScale(stageIndex) {
     const s = Math.max(1, stageIndex) - 1;
-    return { hp: 1 + 0.18 * s, speed: Math.pow(1.045, s) };
+    return { hp: 1 + 0.18 * s, speed: 1 + 0.02 * s };
   }
   var DIFFICULTY_SETTINGS = {
     1: { level: 1, jackpotP: 0.16, luckyP: 0.42, deltaMul: 1.22, monsterHpMul: 0.62, monsterDmgMul: 0.8 },
@@ -1050,7 +1062,7 @@
   function heroHitDamage(atk) {
     return 14 + atk * 1.2;
   }
-  var BOSS_BASE_HP = 2400;
+  var BOSS_BASE_HP = 2900;
   var LINE_DAMAGE_FACTOR = 1.25;
   var BOSS_TAKEN_DAMAGE = 34;
   var BOSS_CONTACT_DAMAGE = 32;
@@ -1073,11 +1085,9 @@
     const s = Math.min(MAX_STAGE, Math.max(1, Math.floor(stageIndex) || 1));
     return BOSS_ROSTER[s - 1];
   }
-  var BOSS_HP_EXP_BASE = 1.23;
-  var BOSS_DMG_EXP_BASE = 1.085;
   function bossStageFactors(stageIndex) {
     const s = Math.max(1, stageIndex) - 1;
-    return { hp: Math.pow(BOSS_HP_EXP_BASE, s), dmg: Math.pow(BOSS_DMG_EXP_BASE, s) };
+    return { hp: 1 + 0.05 * s, dmg: 1 };
   }
   function bossStageScale(stageIndex) {
     return bossStageFactors(stageIndex).hp;
@@ -1310,7 +1320,7 @@
   }
   function bossCooldownMul(stageIndex, phase) {
     const arch = bossArchetype(stageIndex);
-    let mul = arch.cooldownMul * Math.pow(0.97, Math.max(1, stageIndex) - 1);
+    let mul = arch.cooldownMul;
     if (arch.id === "berserker") mul *= phase === 3 ? 0.5 : phase === 2 ? 0.72 : 1;
     else if (phase === 3) mul *= 0.85;
     return mul;
@@ -1420,12 +1430,12 @@
   var DEF_RAY_RATIO = 0.34;
   function stageForAge(age) {
     const idx = AGE_LADDER.indexOf(age);
-    if (idx >= 0) return idx + 1;
+    if (idx >= 0) return Math.min(idx + 1, MAX_STAGE);
     let best = 0;
     for (let i = 0; i < AGE_LADDER.length; i++) {
       if (Math.abs(AGE_LADDER[i] - age) < Math.abs(AGE_LADDER[best] - age)) best = i;
     }
-    return best + 1;
+    return Math.min(best + 1, MAX_STAGE);
   }
   function requiredStatsForAge(age, difficulty = DEFAULT_DIFFICULTY) {
     const stage = stageForAge(age);
@@ -4551,8 +4561,11 @@
       // slot before the next stage.
       this.agingNext = false;
       this.declineFromAge = PEAK_AGE;
-      this.declineToAge = 27;
+      this.declineToAge = 20;
       this.declineDone = false;
+      // Round 9: more single decline steps are still owed after this one
+      // (served one screen at a time, never merged).
+      this.declineMore = false;
       this.spinTickCount = 0;
       this.root = root;
       this.cb = cb;
@@ -4605,6 +4618,7 @@
       if (partial.declineFromAge !== void 0) this.declineFromAge = partial.declineFromAge;
       if (partial.declineToAge !== void 0) this.declineToAge = partial.declineToAge;
       if (partial.declineDone !== void 0) this.declineDone = partial.declineDone;
+      if (partial.declineMore !== void 0) this.declineMore = partial.declineMore;
       if (partial.modal !== void 0) {
         this.modal = partial.modal;
         if (this.modal === "saveHero" && this.hero) {
@@ -5129,7 +5143,18 @@
       const bannerClass = this.lastRoll?.newAbility ? "background:linear-gradient(90deg,#f0abfc,#facc15);color:#4b2b14;" : "background:#e8ecf7;color:#33415e;";
       const bannerText = this.spinning ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026" : this.declineDone && this.lastRoll ? this.lastRoll.headline : "\u30D0\u30C8\u30EB\u3092\u7D42\u3048\u305F\u82F1\u96C4\u306B\u3001\u8870\u3048\u306E\u523B\u304C\u8A2A\u308C\u308B\u3002\u30B9\u30ED\u30C3\u30C8\u304C\u4E0B\u304C\u308A\u5E45\u3092\u6C7A\u3081\u308B";
       const deltas = this.lastRoll && !this.spinning && this.declineDone ? this.lastRoll.statDeltas : null;
-      const controlsHtml = this.declineDone ? `
+      const controlsHtml = this.declineDone ? this.declineMore ? `
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;">
+          <button id="btn-decline-more" class="btn-game btn-purple" style="font-size:17px;padding:10px;">
+            \u8870\u3048\u306F\u307E\u3060\u7D9A\u304F\u2026\u6B21\u306E\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3078\uFF08${nextAgeAfter(this.declineToAge)}\u6B73\u3078\uFF09
+          </button>
+          <div style="font-size:12px;font-weight:700;color:#e8ecf7;text-align:center;line-height:1.5;">
+            \u8870\u3048\u306F\u4E00\u5EA6\u306B\u307E\u3068\u3081\u3066\u306F\u6765\u306A\u3044\u30021\u30B9\u30C6\u30FC\u30B8\u9032\u3080\u3054\u3068\u306B\u30011\u3064\u305A\u3064\u6B73\u3092\u53D6\u308B
+          </div>
+          <button id="btn-title" class="btn-game btn-slate btn-sm">
+            \u30BF\u30A4\u30C8\u30EB\u3078\uFF08\u3053\u306E\u30E9\u30F3\u306F\u3053\u3053\u307E\u3067\uFF09
+          </button>
+        </div>` : `
         <div style="display:grid;grid-template-columns:1fr;gap:8px;">
           <button id="btn-decline-next" class="btn-game btn-green" style="font-size:17px;padding:10px;">
             \u6B21\u306E\u30B9\u30C6\u30FC\u30B8\u3078\u51FA\u6483\uFF08${this.declineToAge}\u6B73\uFF09
@@ -5580,6 +5605,7 @@
       on("btn-to-decline", () => this.cb.onEnterDecline());
       on("btn-decline-spin", () => this.cb.onDeclineSpin());
       on("btn-decline-next", () => this.cb.onNextStage());
+      on("btn-decline-more", () => this.cb.onEnterDecline());
       this.root.querySelectorAll(".btn-speed").forEach((el) => {
         el.addEventListener("click", () => {
           const m = Number(el.dataset.speed ?? 1);
@@ -5663,6 +5689,10 @@
       this.nextStage = 1;
       this.nextAge = PEAK_AGE;
       this.legendClear = false;
+      // Round 9: clearing the final stage no longer skips aging — the
+      // last decline step (90 -> 100) is still owed, and the legend is
+      // only celebrated once the hero has actually reached 100.
+      this.legendPending = false;
       // Round-3 flow state: growth rolls are computed at spin start (so the
       // slot cells can roll/lock onto known values), and frontier clears now
       // route through the decline slot before the next stage.
@@ -5699,6 +5729,7 @@
           this.currentHero = { ...hero, stats: { ...hero.stats }, abilities: [...hero.abilities] };
           this.clearsThisRun = 0;
           this.heroClearedStage = 0;
+          this.legendPending = false;
           this.pendingDecline = null;
           this.pendingDeclineRoll = null;
           this.rollRunDifficulty();
@@ -6033,6 +6064,7 @@
       this.peakStats = null;
       this.batchSummary = null;
       this.pendingGrowthRoll = null;
+      this.legendPending = false;
       this.pendingDecline = null;
       this.pendingDeclineRoll = null;
       this.declineSpinning = false;
@@ -6109,9 +6141,29 @@
         batchSummary: this.batchSummary
       });
     }
-    // ---- Decline flow: after a frontier clear, the hero spins the
+    // ---- Decline flow: after a progression clear, the hero spins the
     // decline slot (all six stats lose value) before the next stage. ----
+    // Round 9 (user): decline must NEVER fire in a batch. One stage
+    // progression owes exactly ONE ladder step (20 -> 30 -> ... -> 100),
+    // however far the hero's age has fallen behind his cleared stage —
+    // the debt is derived from state (cleared stage vs age rung), not
+    // from a flag, so no path can drop it or merge it: owed steps are
+    // served one decline screen at a time until the age catches up.
+    declineStepsOwed() {
+      return Math.max(0, this.heroClearedStage - Math.max(0, ageLadderIndex(this.currentHero.age)));
+    }
+    /** Arm the next single decline step if one is owed and none is
+     *  armed. The step target is always the next rung above the hero's
+     *  current age — never the cleared stage's ladder age directly. */
+    armPendingDecline() {
+      if (this.pendingDecline || this.declineStepsOwed() <= 0) return;
+      this.pendingDecline = {
+        fromAge: this.currentHero.age,
+        toAge: nextAgeAfter(this.currentHero.age)
+      };
+    }
     enterDecline() {
+      this.armPendingDecline();
       if (!this.pendingDecline) return;
       audio.unlock();
       audio.playSfx("click");
@@ -6136,6 +6188,7 @@
         declineFromAge: fromAge,
         declineToAge: toAge,
         declineDone: false,
+        declineMore: false,
         agingNext: false
       });
     }
@@ -6169,15 +6222,36 @@
       const rs = this.getRaisingScene();
       rs?.setHeroAge(toAge);
       if (pending.result.newAbility) rs?.celebrateRoll("jackpot");
+      this.armPendingDecline();
+      const moreOwed = this.pendingDecline !== null;
+      if (this.legendPending && !this.pendingDecline) {
+        this.legendPending = false;
+        this.legendClear = true;
+        this.screen = "clear";
+        this.ui.setState({
+          screen: "clear",
+          hero: this.currentHero,
+          lastRoll: pending.result,
+          spinning: false,
+          declineDone: true,
+          declineMore: false,
+          legendClear: true,
+          agingNext: false,
+          nextAge: toAge
+        });
+        return;
+      }
       this.ui.setState({
         hero: this.currentHero,
         lastRoll: pending.result,
         spinning: false,
-        declineDone: true
+        declineDone: true,
+        declineMore: moreOwed
       });
     }
     launchAction(hero, stageIndex) {
       audio.unlock();
+      this.armPendingDecline();
       if (this.pendingDecline) {
         const target = resolveLaunchStage(this.selectedStage, stageIndex, this.relayStage);
         if (target > this.heroClearedStage) {
@@ -6236,29 +6310,26 @@
               this.heroClearedStage = this.currentStage;
               this.clearsThisRun += 1;
               this.currentHero = activeHero;
-              if (this.currentStage >= MAX_STAGE) {
-                this.legendClear = true;
-                this.agingNext = false;
-                this.pendingDecline = null;
-                this.nextAge = activeHero.age;
-                this.nextStage = MAX_STAGE;
-                this.nextHero = activeHero;
-              } else {
-                this.legendClear = false;
-                this.nextAge = AGE_LADDER[this.currentStage];
-                this.nextStage = Math.min(this.currentStage + 1, MAX_STAGE);
-                this.agingNext = true;
-                this.pendingDecline = { fromAge: activeHero.age, toAge: this.nextAge };
-                this.nextHero = null;
-              }
+              this.legendClear = false;
+              this.legendPending = this.currentStage >= MAX_STAGE;
+              this.nextAge = nextAgeAfter(activeHero.age);
+              this.nextStage = Math.min(this.currentStage + 1, MAX_STAGE);
+              this.agingNext = true;
+              this.pendingDecline = { fromAge: activeHero.age, toAge: this.nextAge };
+              this.nextHero = null;
             } else {
               this.legendClear = false;
-              this.agingNext = false;
+              this.currentHero = activeHero;
               this.pendingDecline = null;
-              this.nextAge = activeHero.age;
+              this.armPendingDecline();
+              if (this.currentStage >= MAX_STAGE && activeHero.age < AGE_LADDER[AGE_LADDER.length - 1]) {
+                this.legendPending = true;
+              }
+              const armed = this.pendingDecline;
+              this.agingNext = armed !== null;
+              this.nextAge = armed ? armed.toAge : activeHero.age;
               this.nextStage = Math.min(this.currentStage + 1, MAX_STAGE);
               this.nextHero = activeHero;
-              this.currentHero = activeHero;
             }
             this.ui.setState({
               screen: "clear",
@@ -6325,6 +6396,7 @@
       setTouchControls(null);
       this.screen = "title";
       this.paused = false;
+      this.legendPending = false;
       this.pendingDecline = null;
       this.pendingDeclineRoll = null;
       this.declineSpinning = false;
