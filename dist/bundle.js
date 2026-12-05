@@ -5,15 +5,22 @@
   var phaser_shim_default = phaserGlobal;
 
   // src/audio.ts
-  var AudioController = class {
+  var AudioController = class _AudioController {
     constructor() {
       this.unlocked = false;
-      this.muted = false;
+      this.bgmMuted = false;
+      this.sfxMuted = false;
       this.currentTrack = "none";
       this.bgmMap = /* @__PURE__ */ new Map();
       this.ctx = null;
       this.sfxBuffers = /* @__PURE__ */ new Map();
       this.loadingSfx = false;
+      // Synthesized SE (WebAudio, no audio files): voice bookkeeping so rapid
+      // repeated triggers can never stack into a broken wall of sound.
+      this.synthVoices = 0;
+    }
+    static {
+      this.SYNTH_VOICE_CAP = 22;
     }
     unlock() {
       if (this.unlocked) return;
@@ -72,14 +79,28 @@
       );
     }
     isMuted() {
-      return this.muted;
+      return this.bgmMuted && this.sfxMuted;
+    }
+    isBgmMuted() {
+      return this.bgmMuted;
+    }
+    isSfxMuted() {
+      return this.sfxMuted;
+    }
+    setBgmMuted(m) {
+      this.bgmMuted = m;
+      for (const el of this.bgmMap.values()) {
+        el.muted = m;
+      }
+    }
+    setSfxMuted(m) {
+      this.sfxMuted = m;
     }
     toggleMute() {
-      this.muted = !this.muted;
-      for (const el of this.bgmMap.values()) {
-        el.muted = this.muted;
-      }
-      return this.muted;
+      const next = !this.isMuted();
+      this.setBgmMuted(next);
+      this.setSfxMuted(next);
+      return next;
     }
     playBgm(track) {
       this.currentTrack = track;
@@ -94,17 +115,17 @@
         el = new Audio(`assets/audio/bgm_${track}.mp3`);
         el.loop = true;
         el.volume = 0.34;
-        el.muted = this.muted;
+        el.muted = this.bgmMuted;
         this.bgmMap.set(track, el);
       }
-      el.muted = this.muted;
+      el.muted = this.bgmMuted;
       if (el.paused) {
         void el.play().catch(() => {
         });
       }
     }
     playSfx(name, volume = 0.55) {
-      if (this.muted || !this.unlocked || !this.ctx) return;
+      if (this.sfxMuted || !this.unlocked || !this.ctx) return;
       if (this.ctx.state === "suspended") {
         void this.ctx.resume();
       }
@@ -120,6 +141,108 @@
         src.start(0);
       } catch {
       }
+    }
+    // ================= Synthesized slot SE (WebAudio, self-made) =================
+    // Pachislot-style "キュイン" sounds synthesized from oscillators — no
+    // external audio files. Volumes are kept modest and a voice cap keeps
+    // rapid repeated triggers from stacking into noise.
+    tone(opts) {
+      if (this.sfxMuted || !this.unlocked || !this.ctx) return;
+      if (this.synthVoices >= _AudioController.SYNTH_VOICE_CAP) return;
+      const ctx = this.ctx;
+      if (ctx.state === "suspended") void ctx.resume();
+      const t0 = ctx.currentTime + (opts.delay ?? 0);
+      try {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const peak = opts.gain ?? 0.12;
+        osc.type = opts.type ?? "triangle";
+        osc.frequency.setValueAtTime(Math.max(30, opts.from), t0);
+        if (opts.to !== void 0) {
+          if (opts.curve === "lin") {
+            osc.frequency.linearRampToValueAtTime(Math.max(30, opts.to), t0 + opts.dur);
+          } else {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(30, opts.to), t0 + opts.dur);
+          }
+        }
+        g.gain.setValueAtTime(1e-4, t0);
+        g.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(1e-4, t0 + opts.dur);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        this.synthVoices += 1;
+        osc.onended = () => {
+          this.synthVoices = Math.max(0, this.synthVoices - 1);
+        };
+        osc.start(t0);
+        osc.stop(t0 + opts.dur + 0.05);
+      } catch {
+      }
+    }
+    /** Spin start: rising sweep (decline: low, dull fall). */
+    synthSpinStart(decline = false) {
+      if (decline) {
+        this.tone({ from: 420, to: 150, dur: 0.38, type: "triangle", gain: 0.13 });
+        this.tone({ from: 210, to: 90, dur: 0.42, type: "sine", gain: 0.1, delay: 0.03 });
+      } else {
+        this.tone({ from: 280, to: 920, dur: 0.28, type: "sawtooth", gain: 0.05 });
+        this.tone({ from: 560, to: 1500, dur: 0.3, type: "triangle", gain: 0.09, delay: 0.02 });
+      }
+    }
+    /** Rolling tick — very short, very quiet. */
+    synthTick(step = 0) {
+      this.tone({ from: 1150 + step * 30, dur: 0.03, type: "square", gain: 0.028 });
+    }
+    /**
+     * Lock sound: the "キュイン" — two quick rising notes, pachislot-style.
+     * Pitch climbs with the lock index; big values add a higher third note.
+     * Decline locks are the mirror image: low, dull, descending.
+     */
+    synthLock(index, big = false, decline = false) {
+      if (decline) {
+        const base2 = 300 - index * 14;
+        this.tone({ from: base2, to: base2 * 0.72, dur: 0.16, type: "triangle", gain: 0.12 });
+        this.tone({ from: base2 * 0.72, to: base2 * 0.5, dur: 0.2, type: "sine", gain: 0.1, delay: 0.09 });
+        if (big) this.tone({ from: 130, to: 70, dur: 0.34, type: "sine", gain: 0.13, delay: 0.05 });
+        return;
+      }
+      const base = 620 * Math.pow(1.045, index);
+      this.tone({ from: base, to: base * 1.5, dur: 0.07, type: "triangle", gain: 0.11 });
+      this.tone({ from: base * 1.5, to: base * 2.02, dur: 0.11, type: "triangle", gain: 0.12, delay: 0.055 });
+      this.tone({ from: base * 2.02, dur: 0.09, type: "sine", gain: 0.07, delay: 0.055 });
+      if (big) {
+        this.tone({ from: base * 2.02, to: base * 2.7, dur: 0.13, type: "triangle", gain: 0.12, delay: 0.13 });
+        this.tone({ from: base * 3, dur: 0.16, type: "sine", gain: 0.08, delay: 0.2 });
+      }
+    }
+    /** Lucky / jackpot year fanfare: higher kyuu-in + arpeggio. */
+    synthTier(tier) {
+      const base = tier === "jackpot" ? 780 : 700;
+      this.tone({ from: base, to: base * 1.5, dur: 0.08, type: "triangle", gain: 0.12 });
+      this.tone({ from: base * 1.5, to: base * 2.1, dur: 0.12, type: "triangle", gain: 0.12, delay: 0.06 });
+      const arp = tier === "jackpot" ? [1, 1.25, 1.5, 2, 2.5] : [1, 1.25, 1.5];
+      arp.forEach((m, i) => {
+        this.tone({ from: 523 * m, dur: 0.16, type: "square", gain: 0.045, delay: 0.14 + i * 0.07 });
+        this.tone({ from: 523 * m * 2, dur: 0.12, type: "sine", gain: 0.05, delay: 0.14 + i * 0.07 });
+      });
+    }
+    /** Special-ability manifestation: the top-tier fanfare. */
+    synthAbility() {
+      const seq = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568];
+      seq.forEach((f, i) => {
+        this.tone({ from: f, dur: 0.34, type: "triangle", gain: 0.11, delay: i * 0.085 });
+        this.tone({ from: f / 2, dur: 0.3, type: "sine", gain: 0.06, delay: i * 0.085 });
+      });
+      [1046.5, 1318.5, 1568, 2093].forEach((f) => {
+        this.tone({ from: f, dur: 0.85, type: "sine", gain: 0.05, delay: 0.55 });
+      });
+      this.tone({ from: 1800, to: 3400, dur: 0.5, type: "sine", gain: 0.05, delay: 0.5 });
+    }
+    /** Decline spin finish: a heavy, dull descent. */
+    synthDeclineEnd(bigLoss = false) {
+      this.tone({ from: 260, to: 120, dur: 0.5, type: "triangle", gain: 0.13 });
+      this.tone({ from: 130, to: 65, dur: 0.6, type: "sine", gain: 0.11, delay: 0.08 });
+      if (bigLoss) this.tone({ from: 90, to: 48, dur: 0.8, type: "sine", gain: 0.12, delay: 0.15 });
     }
   };
   var audio = new AudioController();
@@ -230,12 +353,19 @@
     await storageSet(FRONTIER_KEY, Math.max(0, Math.floor(maxClearedStage)));
   }
   var DIFFICULTY_KEY = "difficulty_v1";
-  async function loadDifficulty() {
-    const v = await storageGet(DIFFICULTY_KEY, 3);
-    return typeof v === "number" && Number.isFinite(v) ? Math.min(6, Math.max(1, Math.floor(v))) : 3;
-  }
   async function saveDifficulty(level) {
     await storageSet(DIFFICULTY_KEY, Math.min(6, Math.max(1, Math.floor(level))));
+  }
+  var AUDIO_KEY = "audio_settings_v1";
+  async function loadAudioSettings() {
+    const v = await storageGet(AUDIO_KEY, {});
+    return {
+      bgmOn: typeof v?.bgmOn === "boolean" ? v.bgmOn : true,
+      sfxOn: typeof v?.sfxOn === "boolean" ? v.sfxOn : true
+    };
+  }
+  async function saveAudioSettings(s) {
+    await storageSet(AUDIO_KEY, { bgmOn: !!s.bgmOn, sfxOn: !!s.sfxOn });
   }
   function setTouchControls(controls) {
     try {
@@ -831,6 +961,10 @@
     6: { level: 6, jackpotP: 0.055, luckyP: 0.21, deltaMul: 0.93, monsterHpMul: 0.83, monsterDmgMul: 1.38 }
   };
   var DEFAULT_DIFFICULTY = 3;
+  function rollRandomDifficulty(rng = Math.random) {
+    const r = Math.min(0.999999, Math.max(0, rng()));
+    return 1 + Math.floor(r * 6);
+  }
   function difficultyDef(level) {
     return DIFFICULTY_SETTINGS[Math.min(6, Math.max(1, Math.floor(level) || DEFAULT_DIFFICULTY))];
   }
@@ -843,8 +977,6 @@
     return 14 + atk * 1.2;
   }
   var BOSS_BASE_HP = 2900;
-  var LINE_DAMAGE_FACTOR = 1.25;
-  var BOSS_TAKEN_DAMAGE = 34;
   var BOSS_CONTACT_DAMAGE = 32;
   var BOSS_BOLT_DAMAGE = 26;
   var BOSS_SLAM_DAMAGE = 40;
@@ -876,9 +1008,6 @@
     const s = Math.max(1, stageIndex) - 1;
     return 24 + Math.round(0.62 * s * s);
   }
-  function expectedBossHits(stageIndex) {
-    return 8 + Math.round((Math.max(1, stageIndex) - 1) * 0.55);
-  }
   function bossPhaseFor(hpFrac) {
     if (hpFrac <= 0.33) return 3;
     if (hpFrac <= 0.66) return 2;
@@ -908,47 +1037,6 @@
   }
   function heroMitigation(stats) {
     return Math.min(0.55, stats.hp * 11e-4 + stats.def * 32e-4);
-  }
-  var ARENA_BOOSTER_HEAL = 65;
-  function enduranceOk(stats, stageIndex, difficulty) {
-    const def = difficultyDef(difficulty);
-    const pool = 60 + stats.hp * 1.6 + ARENA_BOOSTER_HEAL;
-    const dmg = Math.max(
-      4,
-      Math.round(BOSS_TAKEN_DAMAGE * def.monsterDmgMul * (1 - heroMitigation(stats)))
-    );
-    return pool >= expectedBossHits(stageIndex) * dmg;
-  }
-  var DEF_RAY_RATIO = 0.34;
-  function stageForAge(age) {
-    const idx = AGE_LADDER.indexOf(age);
-    if (idx >= 0) return idx + 1;
-    let best = 0;
-    for (let i = 0; i < AGE_LADDER.length; i++) {
-      if (Math.abs(AGE_LADDER[i] - age) < Math.abs(AGE_LADDER[best] - age)) best = i;
-    }
-    return best + 1;
-  }
-  function requiredStatsForAge(age, difficulty = DEFAULT_DIFFICULTY) {
-    const stage = stageForAge(age);
-    const bossHp = bossMaxHp(stage, difficulty);
-    const atk = Math.max(
-      2,
-      Math.ceil((bossHp / hitsAllowedForStage(stage) / LINE_DAMAGE_FACTOR - 14) / 1.2)
-    );
-    let hp = 1;
-    for (; hp < 2e3; hp++) {
-      const stats = {
-        hp,
-        atk: 0,
-        def: Math.ceil(hp * DEF_RAY_RATIO),
-        spd: 0,
-        jmp: 0,
-        luck: 0
-      };
-      if (enduranceOk(stats, stage, difficulty)) break;
-    }
-    return { atk, hp, def: Math.ceil(hp * DEF_RAY_RATIO) };
   }
   function statShares(stats) {
     const total = Math.max(1, stats.atk + stats.spd + stats.hp + stats.def + stats.jmp);
@@ -1450,6 +1538,7 @@
     create() {
       ensureMeadowTextures(this);
       this.backdrop = createMeadowBackdrop(this);
+      window.__actionScene = this;
       this.time.timeScale = this.speedMultiplier;
       this.tweens.timeScale = this.speedMultiplier;
       this.physics.world.setBounds(0, 0, ARENA_WIDTH, WORLD_HEIGHT);
@@ -1658,7 +1747,7 @@
           this.hurtPlayer(BOSS_CONTACT_DAMAGE, bossSprite.x, { contact: true });
         });
       }
-      this.physics.add.overlap(this.bolts, this.bossSprite ?? [], (bObj) => {
+      this.physics.add.overlap(this.bossSprite ?? [], this.bolts, (_bossObj, bObj) => {
         const bolt = bObj;
         if (!bolt.active || !this.boss) return;
         const { dmg } = this.computeDamage(MOVE_FACTOR.projectile, "projectile");
@@ -1672,14 +1761,14 @@
         const bolt = bObj;
         if (bolt.active) bolt.destroy();
       });
-      this.physics.add.overlap(this.waves, this.bossSprite ?? [], (wObj) => {
+      this.physics.add.overlap(this.bossSprite ?? [], this.waves, (_bossObj, wObj) => {
         const wave = wObj;
         if (!this.boss || !wave.active || wave.getData("hitBoss")) return;
         wave.setData("hitBoss", true);
         const { dmg } = this.computeDamage(MOVE_FACTOR.wave, "wave");
         this.damageBoss(dmg, "wave");
       });
-      this.physics.add.overlap(this.bossBolts, this.player, (bbObj) => {
+      this.physics.add.overlap(this.player, this.bossBolts, (_p, bbObj) => {
         const bolt = bbObj;
         if (!bolt.active) return;
         bolt.destroy();
@@ -2765,6 +2854,48 @@
         maxHp: this.runtime.maxHp
       };
     }
+    getBossDebug() {
+      const sp = this.bossSprite;
+      if (!sp || !this.boss) return null;
+      const body = sp.body;
+      const cam = this.cameras.main;
+      return {
+        kind: this.boss.kind,
+        state: this.boss.state,
+        hp: this.boss.hp,
+        x: Math.round(sp.x),
+        y: Math.round(sp.y),
+        visible: sp.visible,
+        active: sp.active,
+        alpha: sp.alpha,
+        displayW: Math.round(sp.displayWidth),
+        displayH: Math.round(sp.displayHeight),
+        texKey: sp.texture?.key ?? "",
+        frame: sp.frame?.name ?? "",
+        depth: sp.depth,
+        bodyX: body ? Math.round(body.x) : null,
+        bodyY: body ? Math.round(body.y) : null,
+        bodyW: body ? body.width : null,
+        bodyH: body ? body.height : null,
+        velX: body ? Math.round(body.velocity.x) : null,
+        velY: body ? Math.round(body.velocity.y) : null,
+        blockedDown: body ? body.blocked.down : null,
+        blockedLeft: body ? body.blocked.left : null,
+        blockedRight: body ? body.blocked.right : null,
+        touchingLeft: body ? body.touching.left : null,
+        touchingRight: body ? body.touching.right : null,
+        dragX: body ? body.drag.x : null,
+        frictionX: body ? body.friction.x : null,
+        boosters: this.boosters ? this.boosters.getChildren().map((o) => {
+          const s = o;
+          const b = s.body;
+          return b ? { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) } : null;
+        }) : [],
+        camX: Math.round(cam.worldView.x),
+        camW: Math.round(cam.worldView.width),
+        zoom: cam.zoom
+      };
+    }
   };
 
   // src/ui/GameUI.ts
@@ -2777,7 +2908,7 @@
     { key: "luck", label: "\u904B", color: "#a855f7" }
   ];
   var ZERO_STATS = { hp: 0, atk: 0, def: 0, spd: 0, jmp: 0, luck: 0 };
-  var GameUI = class {
+  var GameUI = class _GameUI {
     constructor(root, cb) {
       this.screen = "title";
       this.hero = null;
@@ -2801,7 +2932,10 @@
       this.records = { bestScore: 0, clears: 0, totalRebirths: 0 };
       this.actionState = null;
       this.paused = false;
-      this.muted = false;
+      this.bgmOn = true;
+      this.sfxOn = true;
+      this.generation = 1;
+      this.peakStats = null;
       this.modal = "none";
       this.draftName = "";
       this.toastText = "";
@@ -2819,10 +2953,12 @@
       this.declineFromAge = 20;
       this.declineToAge = 30;
       this.declineDone = false;
+      this.spinTickCount = 0;
       this.root = root;
       this.cb = cb;
     }
     setState(partial) {
+      const wasSpinning = this.spinning;
       if (partial.screen !== void 0) this.screen = partial.screen;
       if (partial.hero !== void 0) this.hero = partial.hero;
       if (partial.lastRoll !== void 0) this.lastRoll = partial.lastRoll;
@@ -2832,7 +2968,10 @@
       if (partial.records !== void 0) this.records = partial.records;
       if (partial.actionState !== void 0) this.actionState = partial.actionState;
       if (partial.paused !== void 0) this.paused = partial.paused;
-      if (partial.muted !== void 0) this.muted = partial.muted;
+      if (partial.bgmOn !== void 0) this.bgmOn = partial.bgmOn;
+      if (partial.sfxOn !== void 0) this.sfxOn = partial.sfxOn;
+      if (partial.generation !== void 0) this.generation = partial.generation;
+      if (partial.peakStats !== void 0) this.peakStats = partial.peakStats;
       if (partial.frontierStage !== void 0) this.frontierStage = partial.frontierStage;
       if (partial.currentStage !== void 0) this.currentStage = partial.currentStage;
       if (partial.nextAge !== void 0) this.nextAge = partial.nextAge;
@@ -2868,6 +3007,9 @@
       }
       this.lastHudKey = hudKey;
       this.render();
+      if (wasSpinning && !this.spinning && this.lastRoll) {
+        this.celebrateSpinFinish();
+      }
     }
     // In-place update of the action HUD's dynamic fields. Returns false if
     // the HUD DOM is not present (caller then falls back to a full render).
@@ -2900,38 +3042,186 @@
       }, 2e3);
       this.render();
     }
-    // ---- Slot cell animation ----
+    static {
+      // ---- Slot cell animation ----
+      // Decelerating roll: cells lock one by one at widening intervals
+      // (130/150/180/220/270/300ms gaps), the rolling numbers change more
+      // slowly as their lock approaches, and each lock pops with a flash
+      // and a synthesized "キュイン" whose pitch climbs per lock.
+      this.LOCK_TIMES = [130, 280, 460, 680, 950, 1250];
+    }
     manageSpinAnim() {
       if (this.spinning && this.lastRoll && this.spinTimer === null) {
         this.spinStartAt = performance.now();
+        this.spinTickCount = 0;
         for (const k of STAT_KEYS) this.spinLocked[k] = false;
-        this.spinTimer = window.setInterval(() => this.tickSpinAnim(), 45);
+        audio.synthSpinStart(this.screen === "decline");
+        this.spinTimer = window.setTimeout(() => this.tickSpinAnim(), 40);
       } else if (!this.spinning && this.spinTimer !== null) {
-        window.clearInterval(this.spinTimer);
+        window.clearTimeout(this.spinTimer);
         this.spinTimer = null;
       }
     }
     tickSpinAnim() {
-      if (!this.lastRoll) return;
+      if (!this.lastRoll || !this.spinning) {
+        this.spinTimer = null;
+        return;
+      }
+      const decline = this.screen === "decline";
       const now = performance.now();
+      const elapsed = now - this.spinStartAt;
       let allLocked = true;
       STAT_KEYS.forEach((k, i) => {
-        const lockAt = this.spinStartAt + 300 + i * 170;
-        if (now >= lockAt) {
+        const wasLocked = this.spinLocked[k];
+        if (elapsed >= _GameUI.LOCK_TIMES[i]) {
           this.spinDisplay[k] = this.lastRoll.values[k];
           this.spinLocked[k] = true;
+          if (!wasLocked) {
+            const big = this.isBigValue(k, this.lastRoll.values[k]);
+            audio.synthLock(i, big, decline);
+            this.fxCellLock(k, big, decline);
+          }
         } else {
           allLocked = false;
-          const target = Math.abs(this.lastRoll.values[k]);
-          const roll = Math.floor(Math.random() * (target + 5));
-          this.spinDisplay[k] = this.lastRoll.values[k] < 0 ? -roll : roll;
+          const remain = _GameUI.LOCK_TIMES[i] - elapsed;
+          if (remain > 260 || this.spinTickCount % 2 === 0) {
+            const target = Math.abs(this.lastRoll.values[k]);
+            const roll = Math.floor(Math.random() * (target + 5));
+            this.spinDisplay[k] = this.lastRoll.values[k] < 0 ? -roll : roll;
+          }
           this.spinLocked[k] = false;
         }
       });
+      if (!allLocked && this.spinTickCount % 3 === 0) audio.synthTick(this.spinTickCount / 3);
+      this.spinTickCount += 1;
       this.updateCellDomOnly();
-      if (allLocked && this.spinTimer !== null) {
-        window.clearInterval(this.spinTimer);
+      if (allLocked) {
         this.spinTimer = null;
+      } else {
+        const progress = Math.min(1, elapsed / _GameUI.LOCK_TIMES[5]);
+        this.spinTimer = window.setTimeout(() => this.tickSpinAnim(), 38 + progress * 55);
+      }
+    }
+    // ================= Self-made DOM effect parts (slot) =================
+    // All effects are code-generated (CSS/DOM), no external assets. The
+    // battle side reuses the same vocabulary through the Phaser helpers
+    // in ActionScene/BackgroundHelper (sparks, rings, streaks, confetti,
+    // slash arcs, afterimages, screen shake, popups).
+    fxEl(cls, html = "") {
+      const d = document.createElement("div");
+      d.className = cls;
+      d.innerHTML = html;
+      this.root.appendChild(d);
+      return d;
+    }
+    /** Full-screen colour flash: gold (gain), white (ability), dark (decline). */
+    fxFlash(kind) {
+      const el = this.fxEl(`fx-overlay fx-flash-${kind}`);
+      window.setTimeout(() => el.remove(), 750);
+    }
+    /** Rotating god-rays burst behind the slot cabinet. */
+    fxRays() {
+      const el = this.fxEl("fx-overlay fx-rays");
+      window.setTimeout(() => el.remove(), 1150);
+    }
+    /** Falling confetti / particle pieces (capped for phone performance). */
+    fxConfetti(count, colors) {
+      const wrap = this.fxEl("fx-overlay");
+      const n = Math.min(count, 36);
+      for (let i = 0; i < n; i++) {
+        const p = document.createElement("div");
+        p.className = "fx-confetti-piece";
+        const size = 5 + Math.random() * 7;
+        p.style.left = `${Math.random() * 100}%`;
+        p.style.width = `${size}px`;
+        p.style.height = `${size * (0.5 + Math.random() * 0.9)}px`;
+        p.style.background = colors[i % colors.length];
+        p.style.animationDelay = `${Math.random() * 0.25}s`;
+        p.style.animationDuration = `${0.85 + Math.random() * 0.6}s`;
+        p.style.setProperty("--fx-drift", `${(Math.random() * 2 - 1) * 90}px`);
+        p.style.setProperty("--fx-spin", `${(Math.random() * 2 - 1) * 540}deg`);
+        wrap.appendChild(p);
+      }
+      window.setTimeout(() => wrap.remove(), 1900);
+    }
+    /** Screen shake on the slot cabinet (strength 1 = light, 2 = heavy). */
+    fxShakeCabinet(strength) {
+      const cab = this.root.querySelector(".slot-cabinet");
+      if (!cab) return;
+      const cls = strength === 2 ? "fx-shake-strong" : "fx-shake-light";
+      cab.classList.add(cls);
+      window.setTimeout(() => cab.classList.remove(cls), 500);
+    }
+    /** Heavy thud for the decline slot: slow press-down + dark vignette. */
+    fxDeclineThud() {
+      const cab = this.root.querySelector(".slot-cabinet");
+      if (cab) {
+        cab.classList.add("fx-thud");
+        window.setTimeout(() => cab.classList.remove("fx-thud"), 650);
+      }
+      const el = this.fxEl("fx-overlay fx-vignette-pulse");
+      window.setTimeout(() => el.remove(), 900);
+    }
+    /** Top-tier headline for a special-ability manifestation. */
+    fxAbilityHeadline(name) {
+      const el = this.fxEl(
+        "fx-overlay fx-headline-wrap",
+        `<div class="fx-headline">
+         <div class="fx-headline-sub">\u7279\u6B8A\u80FD\u529B \u767A\u73FE</div>
+         <div class="fx-headline-main">${this.esc(name)}</div>
+       </div>`
+      );
+      window.setTimeout(() => el.remove(), 2100);
+    }
+    /** Per-cell lock pop (+ a small ring/spark burst for big values). */
+    fxCellLock(key, big, decline) {
+      const cell = this.root.querySelector(`.slot-cell[data-stat="${key}"]`);
+      if (!cell) return;
+      cell.classList.remove("locked-pop");
+      void cell.offsetWidth;
+      cell.classList.add("locked-pop");
+      if (big) {
+        const ring = document.createElement("div");
+        ring.className = decline ? "fx-cell-ring fx-cell-ring-dull" : "fx-cell-ring";
+        cell.appendChild(ring);
+        window.setTimeout(() => ring.remove(), 620);
+      }
+    }
+    /** Fired once when a spin's result lands (single spins only — auto /
+     *  batch raising skips this, keeping fast raising snappy). */
+    celebrateSpinFinish() {
+      const roll = this.lastRoll;
+      if (!roll) return;
+      const decline = this.screen === "decline";
+      if (roll.newAbility) {
+        this.fxFlash("white");
+        this.fxRays();
+        this.fxConfetti(34, ["#ffd84d", "#fff3b0", "#f0abfc", "#ffffff"]);
+        this.fxAbilityHeadline(roll.newAbility.name);
+        audio.synthAbility();
+        return;
+      }
+      if (decline) {
+        const bigLoss = STAT_KEYS.some((k) => this.isBigValue(k, roll.values[k]) && roll.values[k] < 0);
+        this.fxDeclineThud();
+        this.fxFlash("dark");
+        audio.synthDeclineEnd(bigLoss);
+        return;
+      }
+      if (roll.tier === "jackpot") {
+        this.fxFlash("gold");
+        this.fxRays();
+        this.fxShakeCabinet(2);
+        this.fxConfetti(32, ["#ffd84d", "#ff9f1c", "#fff3b0", "#ff5964"]);
+        audio.synthTier("jackpot");
+      } else if (roll.tier === "lucky") {
+        this.fxFlash("gold");
+        this.fxShakeCabinet(1);
+        this.fxConfetti(16, ["#ffd84d", "#a3e635", "#fff3b0"]);
+        audio.synthTier("lucky");
+      } else if (STAT_KEYS.some((k) => this.isBigValue(k, roll.values[k]) && roll.values[k] > 0)) {
+        this.fxShakeCabinet(1);
+        this.fxConfetti(10, ["#ffd84d", "#fff3b0"]);
       }
     }
     isBigValue(key, v) {
@@ -3001,6 +3291,8 @@
         html += this.renderSaveHeroModal();
       } else if (this.modal === "credits") {
         html += this.renderCreditsModal();
+      } else if (this.modal === "settings") {
+        html += this.renderSettingsModal();
       }
       if (this.toastText) {
         html += `
@@ -3022,24 +3314,9 @@
              <span class="story-badge" style="font-size:13px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u5230\u9054\u30B9\u30C6\u30FC\u30B8 ${this.frontierStage} / 9</span>
              <span class="story-badge" style="font-size:13px;">\u6B21\u306E\u51FA\u6483\u306F\u30B9\u30C6\u30FC\u30B8 ${Math.min(this.frontierStage + 1, 9)} \u304B\u3089</span>
            </div>` : "";
-      const diffBtn = (level) => `
-      <button class="btn-game btn-sm btn-difficulty interactive" data-difficulty="${level}" style="padding:5px 10px;font-size:13px;${this.difficulty === level ? "background:linear-gradient(180deg,#ffd84d,#f59e0b);color:#4b2b14;" : "background:linear-gradient(180deg,#94a3b8,#64748b);"}">\u8A2D\u5B9A${level}</button>`;
-      const line100 = requiredStatsForAge(100, this.difficulty);
-      const difficultyHtml = `
-      <div style="margin-top:12px;border-top:2px dashed #d6b88d;padding-top:10px;">
-        <div style="font-size:13px;font-weight:900;color:#5c371c;margin-bottom:6px;">\u96E3\u6613\u5EA6\uFF08\u30B9\u30ED\u30C3\u30C8\u306E\u51FA\u3084\u3059\u3055\uFF09</div>
-        <div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;">
-          ${[1, 2, 3, 4, 5, 6].map(diffBtn).join("")}
-        </div>
-        <div style="margin-top:6px;font-size:11.5px;font-weight:700;color:#7d4822;line-height:1.5;">
-          \u73FE\u5728\u306F\u8A2D\u5B9A${this.difficulty}\uFF1A\u5927\u5F53\u305F\u308A\u7D04${Math.round(DIFFICULTY_SETTINGS[this.difficulty].jackpotP * 100)}% / \u5E74\u3002
-          100\u6B73\u30B9\u30C6\u30FC\u30B8\u306E\u76EE\u5B89\u30E9\u30A4\u30F3\u306F \u653B\u6483${line100.atk}\u30FB\u4F53\u529B${line100.hp}\u30FB\u9632\u5FA1${line100.def}\uFF08\u305D\u306E\u5E74\u9F62\u3067\u306E\u80FD\u529B\u3067\u5224\u5B9A\uFF09
-        </div>
-      </div>`;
       return `
       <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button id="btn-credits" class="btn-game btn-slate btn-sm">\u30AF\u30EC\u30B8\u30C3\u30C8</button>
-        <button id="btn-mute" class="btn-game btn-slate btn-sm">${this.muted ? "\u97F3\u30AA\u30D5" : "\u97F3\u30AA\u30F3"}</button>
+        <button id="btn-settings" class="btn-game btn-slate btn-sm">\u8A2D\u5B9A</button>
       </div>
       <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding-bottom:12px;">
         <div class="story-panel" style="padding:clamp(14px,3vh,22px) clamp(16px,4vw,26px);max-width:540px;width:100%;text-align:center;">
@@ -3063,8 +3340,8 @@
               \u4FDD\u5B58\u3057\u305F\u82F1\u96C4\u3067\u51FA\u6483\uFF08${this.savedHeroes.length}\u4EBA\uFF09
             </button>
           </div>
-          ${difficultyHtml}
           <div style="margin-top:10px;font-size:12px;font-weight:700;color:#7d4822;">
+            \u96E3\u6613\u5EA6\u306F\u5192\u967A\u306E\u306F\u3058\u307E\u308A\u306B\u904B\u547D\u3067\u6C7A\u307E\u308A\u307E\u3059\uFF08\u8A2D\u5B9A1\u301C6\uFF09\u3002\u97F3\u3084\u80B2\u6210\u306E\u88DC\u52A9\u64CD\u4F5C\u306F\u53F3\u4E0A\u306E\u300C\u8A2D\u5B9A\u300D\u304B\u3089\u3002<br/>
             \u30A2\u30AF\u30B7\u30E7\u30F3\u306F\u30AA\u30FC\u30C8\u9032\u884C\uFF08\u64CD\u4F5C\u4E0D\u8981\uFF09\u3002\u500D\u901F\u306F 1 / 2 / 3 \u30AD\u30FC\u3067\u3082\u5207\u308A\u66FF\u3048\u3089\u308C\u307E\u3059
           </div>
         </div>
@@ -3140,43 +3417,32 @@
              \u5F53\u305F\u308A ${bs.luckyCount}\u56DE \u30FB \u5927\u5F53\u305F\u308A ${bs.jackpotCount}\u56DE${bs.abilitiesGained.length > 0 ? ` \u30FB \u767A\u73FE\uFF1A ${bs.abilitiesGained.map((id) => this.esc(ABILITIES[id].name)).join("\u3001")}` : ""}
            </div>` : "";
       const controlsHtml = isDone ? `
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <button id="btn-go-action" class="btn-game btn-green" style="grid-column:1 / -1;font-size:17px;padding:10px;">
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;">
+          <button id="btn-go-action" class="btn-game btn-green" style="font-size:17px;padding:10px;">
             \u30A2\u30AF\u30B7\u30E7\u30F3\u3078\u51FA\u6483
           </button>
           <button id="btn-save-hero" class="btn-game btn-gold" style="font-size:13.5px;">
             \u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6
           </button>
-          <button id="btn-rebirth" class="btn-game btn-purple" style="font-size:13.5px;">
-            \u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09
-          </button>
         </div>
         ${batchHtml}` : `
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <button id="btn-spin" class="btn-game btn-primary" style="grid-column:1 / -1;font-size:17px;padding:10px;" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;">
+          <button id="btn-spin" class="btn-game btn-primary" style="font-size:17px;padding:10px;" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
             \u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3059\uFF08\u6B21: ${h.age + 1}\u6B73\uFF09
           </button>
-          <button id="btn-autospin" class="btn-game btn-gold btn-sm" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
-            \u9AD8\u901F\u80B2\u6210
-          </button>
-          <button id="btn-skip15" class="btn-game btn-blue btn-sm" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
-            \u4E00\u6C17\u306B20\u6B73
-          </button>
-          <button id="btn-rebirth" class="btn-game btn-purple btn-sm" style="grid-column:1 / -1;" ${this.spinning ? "disabled" : ""}>
-            \u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09
-          </button>
+          <div style="font-size:11.5px;font-weight:700;color:#ffe9c9;text-align:center;">
+            \u9AD8\u901F\u80B2\u6210\u30FB\u4E00\u6C17\u306B20\u6B73\u30FB\u30EA\u30BB\u30DE\u30E9\u306F\u53F3\u4E0A\u306E\u300C\u8A2D\u5B9A\u300D\u304B\u3089
+          </div>
         </div>`;
       return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="story-badge" style="font-size:14px;">\u5E74\u9F62\uFF1A ${h.age}\u6B73 / 20\u6B73\uFF08${stageName}\uFF09</span>
           <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u8EE2\u751F ${h.rebirths}\u56DE</span>
-          <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u96E3\u6613\u5EA6 \u8A2D\u5B9A${this.difficulty}</span>
         </div>
         <div style="display:flex;gap:8px;">
           <button id="btn-open-saves" class="btn-game btn-blue btn-sm">\u4FDD\u5B58\u6E08\u307F(${this.savedHeroes.length})</button>
-          <button id="btn-mute" class="btn-game btn-slate btn-sm">${this.muted ? "\u97F3\u30AA\u30D5" : "\u97F3\u30AA\u30F3"}</button>
-          <button id="btn-title" class="btn-game btn-slate btn-sm">\u30BF\u30A4\u30C8\u30EB</button>
+          <button id="btn-settings" class="btn-game btn-slate btn-sm">\u8A2D\u5B9A</button>
         </div>
       </div>
 
@@ -3201,7 +3467,7 @@
 
       <div class="raising-hint" style="display:flex;justify-content:flex-start;">
         <span class="story-badge" style="font-size:11.5px;background:rgba(255,248,231,0.95);padding:3px 10px;">
-          Space\u30AD\u30FC\u3067\u3082\u56DE\u8EE2\u3067\u304D\u307E\u3059\u3002\u6C17\u306B\u5165\u3089\u306A\u3051\u308C\u3070\u4F55\u5EA6\u3067\u3082\u30EA\u30BB\u30DE\u30E9\u3067\u304D\u307E\u3059
+          Space\u30AD\u30FC\u3067\u3082\u56DE\u8EE2\u3067\u304D\u307E\u3059\u3002\u6C17\u306B\u5165\u3089\u306A\u3051\u308C\u3070\u8A2D\u5B9A\u304B\u3089\u4F55\u5EA6\u3067\u3082\u30EA\u30BB\u30DE\u30E9\u3067\u304D\u307E\u3059
         </span>
       </div>
     `;
@@ -3234,10 +3500,9 @@
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="story-badge" style="font-size:14px;">\u5E74\u9F62\uFF1A ${this.declineFromAge}\u6B73 \u2192 ${this.declineToAge}\u6B73</span>
           <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#c7d2fe,#818cf8);">\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8</span>
-          <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u96E3\u6613\u5EA6 \u8A2D\u5B9A${this.difficulty}</span>
         </div>
         <div style="display:flex;gap:8px;">
-          <button id="btn-mute" class="btn-game btn-slate btn-sm">${this.muted ? "\u97F3\u30AA\u30D5" : "\u97F3\u30AA\u30F3"}</button>
+          <button id="btn-settings" class="btn-game btn-slate btn-sm">\u8A2D\u5B9A</button>
         </div>
       </div>
 
@@ -3326,12 +3591,74 @@
           ${speedBtn(1, "\xD71")}
           ${speedBtn(2, "\xD72")}
           ${speedBtn(3, "\xD73")}
-          <button id="btn-mute" class="btn-game btn-slate btn-sm interactive">${this.muted ? "\u97F3\u30AA\u30D5" : "\u97F3\u30AA\u30F3"}</button>
+          <button id="btn-settings" class="btn-game btn-slate btn-sm interactive">\u8A2D\u5B9A</button>
           <button id="btn-pause" class="btn-game btn-gold btn-sm interactive">\u4E00\u6642\u505C\u6B62</button>
         </div>
       </div>
       <div></div>
       ${pauseOverlay}
+    `;
+    }
+    // ---- Settings panel (top-right 「設定」 button) ----
+    // Everything that is not core play lives here: sound on/off (BGM /
+    // SFX separately), the run's fate-rolled difficulty (display only —
+    // it is decided when a hero's adventure begins, never chosen), and
+    // the raising support actions （リセマラ / 高速育成 / 一気に20歳）,
+    // shown enabled only where they make sense, with the reason written
+    // out when they do not.
+    renderSettingsModal() {
+      const h = this.hero;
+      const inRaising = this.screen === "raising";
+      const inDecline = this.screen === "decline";
+      const busy = this.spinning || this.autoSpinning;
+      const rerollEnabled = (inRaising || inDecline) && !busy;
+      const rerollReason = rerollEnabled ? "" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
+      const fastEnabled = inRaising && !!h && h.age < 20 && !busy;
+      const fastReason = fastEnabled ? "" : inDecline ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093" : inRaising && h && h.age >= 20 ? "20\u6B73\u306B\u5230\u9054\u6E08\u307F\u3067\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
+      const rowLabel = (t) => `<div style="font-size:12px;font-weight:900;color:#8c6239;">${t}</div>`;
+      const reasonHtml = (r) => r ? `<div style="font-size:11.5px;font-weight:700;color:#a16207;">${r}</div>` : "";
+      return `
+      <div class="modal-backdrop">
+        <div class="story-panel modal-card" style="max-width:440px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <h2 style="margin:0;font-size:20px;">\u8A2D\u5B9A</h2>
+            <button id="btn-close-modal" class="btn-game btn-slate btn-sm interactive">\u9589\u3058\u308B</button>
+          </div>
+          <div class="modal-scroll">
+            <div>
+              ${rowLabel("\u97F3")}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                <button id="btn-toggle-bgm" class="btn-game btn-sm ${this.bgmOn ? "btn-green" : "btn-slate"} interactive">BGM ${this.bgmOn ? "\u30AA\u30F3" : "\u30AA\u30D5"}</button>
+                <button id="btn-toggle-sfx" class="btn-game btn-sm ${this.sfxOn ? "btn-green" : "btn-slate"} interactive">\u52B9\u679C\u97F3 ${this.sfxOn ? "\u30AA\u30F3" : "\u30AA\u30D5"}</button>
+              </div>
+            </div>
+            <div>
+              ${rowLabel("\u96E3\u6613\u5EA6")}
+              <div style="font-size:13.5px;font-weight:800;color:#5c371c;line-height:1.55;margin-top:2px;">
+                \u4ECA\u56DE\u306E\u96E3\u6613\u5EA6\uFF1A <span style="color:#d62839;">\u8A2D\u5B9A${this.difficulty}</span><br/>
+                <span style="font-size:12px;font-weight:700;color:#7d4822;">\u96E3\u6613\u5EA6\u306F\u65B0\u3057\u3044\u82F1\u96C4\u306E\u5192\u967A\u306E\u306F\u3058\u307E\u308A\u306B\u904B\u547D\u3067\u6C7A\u307E\u308A\u307E\u3059\uFF08\u8A2D\u5B9A1\u301C6\uFF09\u3002\u5F15\u304D\u76F4\u3057\u305F\u3044\u6642\u306F\u30EA\u30BB\u30DE\u30E9\u3092\u3002</span>
+              </div>
+            </div>
+            <div>
+              ${rowLabel("\u80B2\u6210\u306E\u88DC\u52A9\u64CD\u4F5C")}
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
+                <button id="btn-settings-autospin" class="btn-game btn-gold btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u9AD8\u901F\u80B2\u6210\uFF08\u81EA\u52D5\u3067\u56DE\u3057\u7D9A\u3051\u308B\uFF09</button>
+                <button id="btn-settings-skip" class="btn-game btn-blue btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u4E00\u6C17\u306B20\u6B73</button>
+                ${reasonHtml(fastReason)}
+                <button id="btn-settings-reroll" class="btn-game btn-purple btn-sm interactive" ${rerollEnabled ? "" : "disabled"}>\u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09\u2014 \u96E3\u6613\u5EA6\u3082\u5F15\u304D\u76F4\u3057</button>
+                ${reasonHtml(rerollReason)}
+              </div>
+            </div>
+            <div>
+              ${rowLabel("\u305D\u306E\u4ED6")}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                <button id="btn-settings-credits" class="btn-game btn-slate btn-sm interactive">\u30AF\u30EC\u30B8\u30C3\u30C8</button>
+                <button id="btn-settings-title" class="btn-game btn-slate btn-sm interactive">\u30BF\u30A4\u30C8\u30EB\u3078</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     `;
     }
     renderEndModal() {
@@ -3344,6 +3671,34 @@
            \u5230\u9054\u8A18\u9332\u306F\u6B21\u306E\u4E16\u4EE3\u3078\u53D7\u3051\u7D99\u304C\u308C\u307E\u3059\uFF08\u5230\u9054\u30B9\u30C6\u30FC\u30B8 ${this.frontierStage} / 9\uFF09\u3002<br/>
            \u6557\u5317\u306F\u7D42\u308F\u308A\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u6B21\u306E\u82F1\u96C4\u3092\u80B2\u3066\u3088\u3046\u3002
          </div>` : "";
+      const peak = this.peakStats;
+      const statRows = STAT_CELL_DEFS.map((d) => {
+        const fin = h.stats[d.key];
+        const pk = peak ? peak[d.key] : null;
+        const diff = pk !== null ? fin - pk : 0;
+        const diffHtml = pk === null ? "" : diff === 0 ? `<span style="color:#8c6239;">\uFF08\u5168\u76DB\u671F ${pk}\u30FB\u8870\u3048\u306A\u3057\uFF09</span>` : `<span style="color:#2563eb;">\uFF08\u5168\u76DB\u671F ${pk} / ${diff}\uFF09</span>`;
+        return `<div style="display:flex;justify-content:space-between;font-size:13px;font-weight:800;color:#5c371c;">
+        <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${d.color};margin-right:4px;"></span>${d.label}</span>
+        <span>${fin} ${diffHtml}</span>
+      </div>`;
+      }).join("");
+      const abilityResultHtml = h.abilities.length > 0 ? h.abilities.map((id) => `<span class="ability-chip" style="font-size:11.5px;padding:2px 8px;">${this.esc(ABILITIES[id].name)}</span>`).join("") : '<span style="font-size:12.5px;font-weight:700;color:#8c6239;">\u767A\u73FE\u306A\u3057</span>';
+      const resultDetailHtml = `
+      <div class="modal-scroll" style="max-height:36dvh;text-align:left;">
+        <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;">
+          <div style="font-size:12px;font-weight:900;color:#8c6239;">\u6700\u7D42\u30B9\u30C6\u30FC\u30BF\u30B9\uFF08\u5168\u76DB\u671F\uFF1D20\u6B73\u3068\u306E\u6BD4\u8F03\uFF09</div>
+          ${statRows}
+        </div>
+        <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;">
+          <div style="font-size:12px;font-weight:900;color:#8c6239;margin-bottom:5px;">\u767A\u73FE\u3057\u305F\u7279\u6B8A\u80FD\u529B</div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;">${abilityResultHtml}</div>
+        </div>
+        <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;font-size:13px;font-weight:800;color:#5c371c;line-height:1.6;">
+          <div>\u4E16\u4EE3\uFF1A \u7B2C${this.generation}\u4E16\u4EE3 \uFF0F \u96E3\u6613\u5EA6\uFF1A \u8A2D\u5B9A${this.difficulty}</div>
+          <div>\u5230\u9054\u8A18\u9332\uFF1A \u30B9\u30C6\u30FC\u30B8 ${this.frontierStage} / 9\uFF08\u4E16\u4EE3\u4EA4\u4EE3\u30EA\u30EC\u30FC\u306E\u5230\u9054\u70B9\uFF09</div>
+          <div>\u6700\u9AD8\u30B9\u30B3\u30A2\uFF1A ${this.records.bestScore} \uFF0F \u901A\u7B97\u30AF\u30EA\u30A2\uFF1A ${this.records.clears}\u56DE \uFF0F \u901A\u7B97\u8EE2\u751F\uFF1A ${this.records.totalRebirths}\u56DE</div>
+        </div>
+      </div>`;
       return `
       <div class="modal-backdrop">
         <div class="story-panel modal-card" style="max-width:440px;text-align:center;">
@@ -3356,11 +3711,12 @@
           <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-weight:800;font-size:14px;text-align:left;">
             <div>\u30B9\u30B3\u30A2\uFF1A ${st.score}</div>
             <div>\u30B3\u30A4\u30F3\uFF1A ${st.coins}</div>
-            <div>\u30DC\u30B9\uFF1A ${isClear ? "\u6483\u7834" : `\u6B8B\u308AHP ${st.bossHp}`}</div>
+            <div>\u30DC\u30B9\uFF1A ${this.esc(st.bossName)}\uFF08${isClear ? "\u6483\u7834" : `\u6B8B\u308AHP ${st.bossHp}`}\uFF09</div>
             <div>\u30BF\u30A4\u30E0\uFF1A ${st.timeSec.toFixed(1)}\u79D2</div>
             <div>\u30B9\u30C6\u30FC\u30B8\uFF1A ${st.stage} / 9</div>
             <div>\u5E74\u9F62\uFF1A ${h.age}\u6B73</div>
           </div>
+          ${resultDetailHtml}
           ${handoverHtml}
           ${isClear && this.legendClear ? `<p style="font-weight:900;margin:8px 0 0;color:#b45309;font-size:17px;">\u4F1D\u8AAC\u9054\u6210\u3002100\u6B73\u306E\u9650\u754C\u3092\u6226\u3044\u629C\u304D\u307E\u3057\u305F</p>` : ""}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
@@ -3474,19 +3830,29 @@
         if (el) el.addEventListener("click", fn);
       };
       on("btn-start-raising", () => this.cb.onStartRaising());
-      on("btn-credits", () => this.cb.onOpenCredits());
-      this.root.querySelectorAll(".btn-difficulty").forEach((el) => {
-        el.addEventListener("click", () => {
-          const level = Number(el.dataset.difficulty ?? 3);
-          this.cb.onDifficultyChange(level);
-        });
+      on("btn-settings", () => this.cb.onOpenSettings());
+      on("btn-toggle-bgm", () => {
+        const bgmOn = this.cb.onToggleBgm();
+        this.setState({ bgmOn });
       });
+      on("btn-toggle-sfx", () => {
+        const sfxOn = this.cb.onToggleSfx();
+        this.setState({ sfxOn });
+      });
+      on("btn-settings-reroll", () => this.cb.onRebirth());
+      on("btn-settings-autospin", () => {
+        this.setState({ modal: "none" });
+        this.cb.onAutoSpin();
+      });
+      on("btn-settings-skip", () => {
+        this.setState({ modal: "none" });
+        this.cb.onSkipTo15();
+      });
+      on("btn-settings-credits", () => this.cb.onOpenCredits());
+      on("btn-settings-title", () => this.cb.onReturnTitle());
       on("btn-open-saves", () => this.cb.onOpenSaves());
       on("btn-close-modal", () => this.cb.onCloseModal());
       on("btn-spin", () => this.cb.onSpinOnce());
-      on("btn-autospin", () => this.cb.onAutoSpin());
-      on("btn-skip15", () => this.cb.onSkipTo15());
-      on("btn-rebirth", () => this.cb.onRebirth());
       on("btn-go-action", () => this.cb.onStartAction());
       on("btn-save-hero", () => this.setState({ modal: "saveHero" }));
       on("btn-title", () => this.cb.onReturnTitle());
@@ -3504,10 +3870,6 @@
         });
       });
       on("btn-rebirth-from-action", () => this.cb.onRebirth());
-      on("btn-mute", () => {
-        const muted = this.cb.onToggleMute();
-        this.setState({ muted });
-      });
       on("btn-rand-name", () => {
         this.draftName = generateHeroName();
         const inp = document.getElementById("input-hero-name");
@@ -3558,7 +3920,14 @@
       this.currentStage = 1;
       this.clearsThisRun = 0;
       this.speed = 1;
+      // Difficulty is rolled by fate at each run start (設定1〜6, uniform) —
+      // never chosen by the player. リセマラ re-rolls it with the hero.
       this.difficulty = 3;
+      this.generation = 1;
+      this.peakStats = null;
+      // age-20 snapshot for the result screen
+      this.bgmOn = true;
+      this.sfxOn = true;
       this.batchSummary = null;
       this.nextHero = null;
       this.nextStage = 1;
@@ -3598,6 +3967,9 @@
           this.ui.setState({ modal: "none" });
           this.currentHero = { ...hero, stats: { ...hero.stats }, abilities: [...hero.abilities] };
           this.clearsThisRun = 0;
+          this.rollRunDifficulty();
+          this.generation = this.currentHero.rebirths + 1;
+          this.peakStats = { ...this.currentHero.stats };
           this.launchAction(this.currentHero);
         },
         onDeleteSavedHero: async (id) => {
@@ -3623,19 +3995,33 @@
         onEnterDecline: () => this.enterDecline(),
         onDeclineSpin: () => this.declineSpin(),
         onSpeedChange: (m) => this.setSpeed(m),
-        onDifficultyChange: (level) => {
-          this.difficulty = Math.min(6, Math.max(1, Math.floor(level)));
-          void saveDifficulty(this.difficulty);
-          this.ui.setState({ difficulty: this.difficulty });
-        },
         onOpenCredits: () => {
           audio.playSfx("click");
           this.ui.setState({ modal: "credits" });
         },
         onReturnTitle: () => this.returnToTitle(),
-        onToggleMute: () => {
+        onOpenSettings: () => {
           audio.unlock();
-          return audio.toggleMute();
+          audio.playSfx("click");
+          if (this.screen === "playing" && !this.paused) {
+            this.togglePause();
+          }
+          this.ui.setState({ modal: "settings" });
+        },
+        onToggleBgm: () => {
+          audio.unlock();
+          this.bgmOn = !this.bgmOn;
+          audio.setBgmMuted(!this.bgmOn);
+          void saveAudioSettings({ bgmOn: this.bgmOn, sfxOn: this.sfxOn });
+          return this.bgmOn;
+        },
+        onToggleSfx: () => {
+          audio.unlock();
+          this.sfxOn = !this.sfxOn;
+          audio.setSfxMuted(!this.sfxOn);
+          void saveAudioSettings({ bgmOn: this.bgmOn, sfxOn: this.sfxOn });
+          if (this.sfxOn) audio.playSfx("click");
+          return this.sfxOn;
         }
       });
       this.phaserGame = new phaser_shim_default.Game({
@@ -3695,23 +4081,39 @@
       void this.hydratePersistentState();
     }
     async hydratePersistentState() {
-      const [heroes, recs, frontier, difficulty] = await Promise.all([
+      const [heroes, recs, frontier, audioSettings] = await Promise.all([
         loadSavedHeroes(),
         loadRecords(),
         loadFrontierStage(),
-        loadDifficulty()
+        loadAudioSettings()
       ]);
       this.savedHeroes = heroes;
       this.records = recs;
       this.rebirths = recs.totalRebirths;
       this.frontierStage = Math.min(frontier, MAX_STAGE);
-      this.difficulty = difficulty;
+      this.bgmOn = audioSettings.bgmOn;
+      this.sfxOn = audioSettings.sfxOn;
+      audio.setBgmMuted(!this.bgmOn);
+      audio.setSfxMuted(!this.sfxOn);
       this.ui.setState({
         savedHeroes: this.savedHeroes,
         records: this.records,
         frontierStage: this.frontierStage,
-        difficulty: this.difficulty
+        bgmOn: this.bgmOn,
+        sfxOn: this.sfxOn
       });
+    }
+    /** Fate rolls this run's difficulty (設定1〜6). Called at every run
+     *  start — new hero, リセマラ, and saved-hero sorties alike. */
+    rollRunDifficulty() {
+      this.difficulty = rollRandomDifficulty();
+      void saveDifficulty(this.difficulty);
+    }
+    /** Snapshot the hero's stats the moment they reach the age-20 peak. */
+    notePeakReached(hero) {
+      if (hero.age >= PEAK_AGE && !this.peakStats) {
+        this.peakStats = { ...hero.stats };
+      }
     }
     // The stage a fresh launch starts at: the frontier (highest uncleared
     // stage). New heroes inherit the world's progress.
@@ -3781,6 +4183,7 @@
       this.pendingGrowthRoll = null;
       const { hero, result } = pending;
       this.currentHero = hero;
+      this.notePeakReached(hero);
       this.spinning = false;
       this.spinRemainingSec = 0;
       audio.playSfx("reel_stop", 0.4);
@@ -3806,6 +4209,7 @@
       }
       const { hero, result } = rollOneYear(this.currentHero, this.difficulty);
       this.currentHero = hero;
+      this.notePeakReached(hero);
       if (result.newAbility || result.tier === "jackpot") audio.playSfx("jackpot", 0.6);
       else if (result.tier === "lucky") audio.playSfx("roll_lucky", 0.45);
       else audio.playSfx("tick", 0.35);
@@ -3841,6 +4245,9 @@
       this.screen = "raising";
       this.paused = false;
       this.clearsThisRun = 0;
+      this.rollRunDifficulty();
+      this.generation = this.rebirths + 1;
+      this.peakStats = null;
       this.batchSummary = null;
       this.pendingGrowthRoll = null;
       this.pendingDecline = null;
@@ -3864,6 +4271,8 @@
         modal: "none",
         batchSummary: null,
         difficulty: this.difficulty,
+        generation: this.generation,
+        peakStats: null,
         agingNext: false,
         declineDone: false
       });
@@ -3898,6 +4307,7 @@
         lastResult = rolled.result;
         results.push(rolled.result);
       }
+      this.notePeakReached(this.currentHero);
       this.batchSummary = summarizeBatch(before, this.currentHero, results);
       audio.playSfx(
         this.batchSummary.jackpotCount > 0 || this.batchSummary.abilitiesGained.length > 0 ? "jackpot" : "roll_lucky",
@@ -3986,6 +4396,7 @@
     launchAction(hero, stageIndex) {
       audio.unlock();
       this.stopSpinTimers();
+      this.notePeakReached(hero);
       this.screen = "playing";
       this.paused = false;
       this.lastScore = 0;
@@ -4052,7 +4463,10 @@
               currentStage: this.currentStage,
               nextAge: this.nextAge,
               legendClear: this.legendClear,
-              agingNext: this.agingNext
+              agingNext: this.agingNext,
+              difficulty: this.difficulty,
+              generation: this.generation,
+              peakStats: this.peakStats
             });
           },
           onGameOver: (st, activeHero) => {
@@ -4072,7 +4486,10 @@
               actionState: st,
               records: this.records,
               frontierStage: this.frontierStage,
-              currentStage: this.currentStage
+              currentStage: this.currentStage,
+              difficulty: this.difficulty,
+              generation: this.generation,
+              peakStats: this.peakStats
             });
           }
         }
@@ -4084,7 +4501,10 @@
         modal: "none",
         currentStage: this.currentStage,
         agingNext: false,
-        declineDone: false
+        declineDone: false,
+        difficulty: this.difficulty,
+        generation: this.generation,
+        peakStats: this.peakStats
       });
     }
     togglePause() {
@@ -4128,6 +4548,7 @@
           return {
             screen: controller.screen,
             score: controller.lastScore,
+            boss: action?.getBossDebug() ?? null,
             lives: dbg ? dbg.hp > 0 ? 1 : 0 : 1,
             age: controller.currentHero.age,
             player: {
