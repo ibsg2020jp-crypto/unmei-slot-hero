@@ -228,6 +228,14 @@
   async function saveFrontierStage(maxClearedStage) {
     await storageSet(FRONTIER_KEY, Math.max(0, Math.floor(maxClearedStage)));
   }
+  var DIFFICULTY_KEY = "difficulty_v1";
+  async function loadDifficulty() {
+    const v = await storageGet(DIFFICULTY_KEY, 3);
+    return typeof v === "number" && Number.isFinite(v) ? Math.min(6, Math.max(1, Math.floor(v))) : 3;
+  }
+  async function saveDifficulty(level) {
+    await storageSet(DIFFICULTY_KEY, Math.min(6, Math.max(1, Math.floor(level))));
+  }
   function setTouchControls(controls) {
     try {
       window.pillowfort?.gamepad?.setControls(controls);
@@ -257,6 +265,29 @@
     document.addEventListener("touchend", preventDoubleTap, { passive: false });
     document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
     document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
+  }
+  function installScaleRecovery(game) {
+    let timer = null;
+    const recover = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        try {
+          game.scale.resize(window.innerWidth, window.innerHeight);
+          game.scale.refresh();
+        } catch {
+        }
+      }, 120);
+    };
+    window.addEventListener("resize", recover);
+    window.addEventListener("orientationchange", recover);
+    window.addEventListener("focus", recover);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) recover();
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", recover);
+    }
   }
 
   // src/scenes/BackgroundHelper.ts
@@ -456,6 +487,8 @@
       this.load.image("hero_baby", "assets/sprites/hero_baby.png");
       this.load.image("hero_child", "assets/sprites/hero_child.png");
       this.load.image("hero_teen", "assets/sprites/hero_teen.png");
+      this.load.image("hero_teen_m", "assets/sprites/hero_teen_m.png");
+      this.load.image("hero_teen_o", "assets/sprites/hero_teen_o.png");
       this.load.image("monster_slime", "assets/sprites/monster_slime.png");
       this.load.image("monster_bat", "assets/sprites/monster_bat.png");
       this.load.image("monster_knight", "assets/sprites/monster_knight.png");
@@ -468,6 +501,22 @@
         frameHeight: 512
       });
       this.load.spritesheet("hero_teen_attack", "assets/sprites/hero_teen_attack_8x4.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("hero_teen_walk_m", "assets/sprites/hero_teen_walk_8x4_m.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("hero_teen_attack_m", "assets/sprites/hero_teen_attack_8x4_m.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("hero_teen_walk_o", "assets/sprites/hero_teen_walk_8x4_o.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("hero_teen_attack_o", "assets/sprites/hero_teen_attack_8x4_o.png", {
         frameWidth: 512,
         frameHeight: 512
       });
@@ -504,6 +553,10 @@
       };
       ensure("hero_walk", "hero_teen_walk", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12, -1);
       ensure("hero_attack", "hero_teen_attack", [3, 5, 6, 7, 8, 9, 18], 18, 0);
+      ensure("hero_walk_m", "hero_teen_walk_m", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12, -1);
+      ensure("hero_attack_m", "hero_teen_attack_m", [3, 5, 6, 7, 8, 9, 18], 18, 0);
+      ensure("hero_walk_o", "hero_teen_walk_o", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12, -1);
+      ensure("hero_attack_o", "hero_teen_attack_o", [3, 5, 6, 7, 8, 9, 18], 18, 0);
       ensure("slime_walk", "monster_slime_walk", [1, 2, 3, 4, 6, 7, 8, 9, 11, 12], 10, -1);
       ensure("bat_fly", "monster_bat_fly", [2, 3, 4, 5, 6, 7, 8, 9], 11, -1);
       ensure("knight_walk", "monster_knight_walk", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 10, -1);
@@ -622,54 +675,54 @@
     doubleJump: {
       id: "doubleJump",
       name: "\u4E8C\u6BB5\u30B8\u30E3\u30F3\u30D7",
-      shortDesc: "\u7A7A\u4E2D\u3067\u3055\u3089\u306B\u3082\u30461\u56DE\u30B8\u30E3\u30F3\u30D7\uFF01",
-      icon: "\u{1FABD}",
+      shortDesc: "\u7A7A\u4E2D\u3067\u3055\u3089\u306B\u3082\u30461\u56DE\u30B8\u30E3\u30F3\u30D7\u3067\u304D\u308B",
+      icon: "\u4E8C\u6BB5",
       color: "#38bdf8"
     },
     piercingWave: {
       id: "piercingWave",
       name: "\u8CAB\u901A\u30BD\u30FC\u30C9\u6CE2",
-      shortDesc: "\u653B\u6483\u3067\u6575\u3092\u8CAB\u304F\u5149\u306E\u65AC\u6483\u3092\u653E\u3064\uFF01",
-      icon: "\u26A1",
+      shortDesc: "\u653B\u6483\u3067\u6575\u3092\u8CAB\u304F\u5149\u306E\u65AC\u6483\u3092\u653E\u3064",
+      icon: "\u8CAB\u901A",
       color: "#facc15"
     },
     invincibleDash: {
       id: "invincibleDash",
       name: "\u7121\u6575\u30C0\u30C3\u30B7\u30E5",
-      shortDesc: "X/Shift\u3067\u7121\u6575\u7A81\u9032\uFF01\u6575\u3082\u5439\u304D\u98DB\u3070\u3059\uFF01",
-      icon: "\u{1F4A8}",
+      shortDesc: "\u30C0\u30C3\u30B7\u30E5\u4E2D\u306F\u7121\u6575\u3002\u6575\u3082\u5439\u304D\u98DB\u3070\u3059",
+      icon: "\u75BE\u8D70",
       color: "#fb7185"
     },
     magnet: {
       id: "magnet",
       name: "\u30B3\u30A4\u30F3\u78C1\u77F3",
-      shortDesc: "\u5468\u56F2\u306E\u30B3\u30A4\u30F3\u3084\u9EC4\u91D1\u30EA\u30F3\u30B4\u3092\u81EA\u52D5\u5438\u5F15\uFF01",
-      icon: "\u{1F9F2}",
+      shortDesc: "\u5468\u56F2\u306E\u30B3\u30A4\u30F3\u3084\u9EC4\u91D1\u30EA\u30F3\u30B4\u3092\u81EA\u52D5\u5438\u5F15",
+      icon: "\u5438\u5F15",
       color: "#a78bfa"
     },
     critical: {
       id: "critical",
       name: "\u4F1A\u5FC3\u306E\u4E00\u6483",
-      shortDesc: "\u9AD8\u78BA\u7387\u30672\u500D\u30C0\u30E1\u30FC\u30B8\uFF06\u7D19\u5439\u96EA\u30DC\u30FC\u30CA\u30B9\uFF01",
-      icon: "\u{1F4A5}",
+      shortDesc: "\u9AD8\u78BA\u7387\u30672\u500D\u30C0\u30E1\u30FC\u30B8\uFF06\u7D19\u5439\u96EA\u30DC\u30FC\u30CA\u30B9",
+      icon: "\u4F1A\u5FC3",
       color: "#f97316"
     },
     glide: {
       id: "glide",
       name: "\u305D\u3088\u98A8\u6ED1\u7A7A",
-      shortDesc: "\u30B8\u30E3\u30F3\u30D7\u9577\u62BC\u3057\u3067\u3075\u3093\u308F\u308A\u3086\u3063\u304F\u308A\u843D\u4E0B\uFF01",
-      icon: "\u{1F343}",
+      shortDesc: "\u30B8\u30E3\u30F3\u30D7\u9577\u62BC\u3057\u3067\u3075\u3093\u308F\u308A\u3086\u3063\u304F\u308A\u843D\u4E0B",
+      icon: "\u6ED1\u7A7A",
       color: "#34d399"
     }
   };
   var SLOT_SYMBOLS = [
-    { id: "hp", icon: "\u2764\uFE0F", label: "\u4F53\u529B", stat: "hp", tierWeight: 1 },
-    { id: "atk", icon: "\u2694\uFE0F", label: "\u653B\u6483", stat: "atk", tierWeight: 1 },
-    { id: "spd", icon: "\u{1F45F}", label: "\u7D20\u65E9\u3055", stat: "spd", tierWeight: 1 },
-    { id: "jmp", icon: "\u{1F998}", label: "\u30B8\u30E3\u30F3\u30D7", stat: "jmp", tierWeight: 1 },
-    { id: "luck", icon: "\u{1F340}", label: "\u904B", stat: "luck", tierWeight: 1 },
-    { id: "star", icon: "\u2B50", label: "\u5F53\u305F\u308A", tierWeight: 2 },
-    { id: "crown", icon: "\u{1F451}", label: "\u5927\u5F53\u305F\u308A", tierWeight: 3 }
+    { id: "hp", icon: "\u4F53", label: "\u4F53\u529B", stat: "hp", tierWeight: 1 },
+    { id: "atk", icon: "\u653B", label: "\u653B\u6483", stat: "atk", tierWeight: 1 },
+    { id: "spd", icon: "\u901F", label: "\u7D20\u65E9\u3055", stat: "spd", tierWeight: 1 },
+    { id: "jmp", icon: "\u8DF3", label: "\u30B8\u30E3\u30F3\u30D7", stat: "jmp", tierWeight: 1 },
+    { id: "luck", icon: "\u904B", label: "\u904B", stat: "luck", tierWeight: 1 },
+    { id: "star", icon: "\u661F", label: "\u5F53\u305F\u308A", tierWeight: 2 },
+    { id: "crown", icon: "\u51A0", label: "\u5927\u5F53\u305F\u308A", tierWeight: 3 }
   ];
   var HERO_PREFIXES = [
     "\u84BC\u7A7A\u306E",
@@ -734,6 +787,62 @@
     const s = Math.max(1, stageIndex) - 1;
     return { hp: 1 + 0.18 * s, speed: 1 + 0.05 * s };
   }
+  var DIFFICULTY_SETTINGS = {
+    1: { level: 1, jackpotP: 0.1, luckyP: 0.3, deltaMul: 1.3, monsterHpMul: 0.68, monsterDmgMul: 0.85 },
+    2: { level: 2, jackpotP: 0.09, luckyP: 0.27, deltaMul: 1.2, monsterHpMul: 0.7, monsterDmgMul: 0.92 },
+    3: { level: 3, jackpotP: 0.07, luckyP: 0.22, deltaMul: 1.1, monsterHpMul: 0.71, monsterDmgMul: 1 },
+    4: { level: 4, jackpotP: 0.055, luckyP: 0.18, deltaMul: 0.95, monsterHpMul: 1.05, monsterDmgMul: 1.08 },
+    5: { level: 5, jackpotP: 0.04, luckyP: 0.13, deltaMul: 0.85, monsterHpMul: 1.2, monsterDmgMul: 1.18 },
+    6: { level: 6, jackpotP: 0.025, luckyP: 0.09, deltaMul: 0.75, monsterHpMul: 1.65, monsterDmgMul: 1.38 }
+  };
+  var DEFAULT_DIFFICULTY = 3;
+  function difficultyDef(level) {
+    return DIFFICULTY_SETTINGS[Math.min(6, Math.max(1, Math.floor(level) || DEFAULT_DIFFICULTY))];
+  }
+  function stageForAge(age) {
+    const idx = AGE_LADDER.indexOf(age);
+    if (idx >= 0) return idx + 1;
+    let best = 0;
+    for (let i = 0; i < AGE_LADDER.length; i++) {
+      if (Math.abs(AGE_LADDER[i] - age) < Math.abs(AGE_LADDER[best] - age)) best = i;
+    }
+    return best + 1;
+  }
+  function requiredStatsForAge(age, difficulty = DEFAULT_DIFFICULTY) {
+    const def = difficultyDef(difficulty);
+    const stage = stageForAge(age);
+    const knightHp = 56 * stageMonsterScale(stage).hp * def.monsterHpMul;
+    const maxHits = stage >= 5 ? 3 : 4;
+    const atk = Math.max(2, Math.ceil((knightHp / maxHits - 14) / 1.2));
+    const hits = 5 + Math.ceil(stage / 2);
+    const dmgPerHit = 18 * def.monsterDmgMul;
+    let hp = 1;
+    for (; hp < 1e3; hp++) {
+      const pool = 60 + hp * 1.6 + 80;
+      const mitigated = Math.max(4, Math.round(dmgPerHit * (1 - Math.min(0.4, hp * 22e-4))));
+      if (pool >= hits * mitigated) break;
+    }
+    return { atk, hp };
+  }
+  function hasReachedGoal(playerX, goalX) {
+    return playerX >= goalX;
+  }
+  function summarizeBatch(before, after, results) {
+    const gained = after.abilities.filter((id) => !before.abilities.includes(id));
+    return {
+      years: results.length,
+      statGains: {
+        hp: after.stats.hp - before.stats.hp,
+        atk: after.stats.atk - before.stats.atk,
+        spd: after.stats.spd - before.stats.spd,
+        jmp: after.stats.jmp - before.stats.jmp,
+        luck: after.stats.luck - before.stats.luck
+      },
+      luckyCount: results.filter((r) => r.tier === "lucky").length,
+      jackpotCount: results.filter((r) => r.tier === "jackpot").length,
+      abilitiesGained: gained
+    };
+  }
   function generateHeroName() {
     const p = HERO_PREFIXES[Math.floor(Math.random() * HERO_PREFIXES.length)];
     const t = HERO_TITLES[Math.floor(Math.random() * HERO_TITLES.length)];
@@ -772,14 +881,15 @@
     return arr[Math.floor(Math.random() * arr.length)];
   }
   var STAT_SYMBOLS = SLOT_SYMBOLS.filter((s) => s.stat !== void 0);
-  function rollOneYear(hero) {
+  function rollOneYear(hero, difficulty = DEFAULT_DIFFICULTY) {
+    const def = difficultyDef(difficulty);
     const nextAge = Math.min(15, hero.age + 1);
-    const luckBonus = Math.min(0.14, hero.stats.luck * 22e-4);
+    const luckBonus = Math.min(0.05, hero.stats.luck * 8e-4);
     const r = Math.random();
     let tier = "normal";
-    if (r < 0.12 + luckBonus * 0.65) {
+    if (r < def.jackpotP + luckBonus * 0.4) {
       tier = "jackpot";
-    } else if (r < 0.37 + luckBonus) {
+    } else if (r < def.jackpotP + def.luckyP + luckBonus) {
       tier = "lucky";
     }
     const deltas = { hp: 2, atk: 1, spd: 1, jmp: 1, luck: 1 };
@@ -832,6 +942,14 @@
         else deltas[s1.stat] += 3;
       }
     }
+    if (def.deltaMul !== 1) {
+      const scale = (v) => Math.max(1, Math.round(v * def.deltaMul));
+      deltas.hp = scale(deltas.hp);
+      deltas.atk = scale(deltas.atk);
+      deltas.spd = scale(deltas.spd);
+      deltas.jmp = scale(deltas.jmp);
+      deltas.luck = scale(deltas.luck);
+    }
     const nextStats = {
       hp: hero.stats.hp + deltas.hp,
       atk: hero.stats.atk + deltas.atk,
@@ -849,11 +967,11 @@
       luckyCount: hero.luckyCount + (tier === "lucky" ? 1 : 0),
       jackpotCount: hero.jackpotCount + (tier === "jackpot" ? 1 : 0)
     };
-    let headline = `${nextAge}\u6B73\u306B\u306A\u3063\u305F\uFF01\u3059\u304F\u3059\u304F\u6210\u9577\uFF01`;
+    let headline = `${nextAge}\u6B73\u306B\u306A\u3063\u305F\u3002\u3059\u304F\u3059\u304F\u6210\u9577`;
     if (tier === "lucky") {
-      headline = `\u2B50 \u5F53\u305F\u308A\uFF01${nextAge}\u6B73\u3067\u80FD\u529B\u304C\u5927\u304D\u304F\u4F38\u3073\u305F\uFF01`;
+      headline = `\u5F53\u305F\u308A\uFF01 ${nextAge}\u6B73\u3067\u80FD\u529B\u304C\u5927\u304D\u304F\u4F38\u3073\u305F`;
     } else if (tier === "jackpot") {
-      headline = newAbility ? `\u{1F451} \u5927\u5F53\u305F\u308A\uFF01\uFF01\u7279\u6B8A\u80FD\u529B\u300C${newAbility.name}\u300D\u3092\u899A\u9192\uFF01` : `\u{1F451} \u5927\u5F53\u305F\u308A\uFF01\uFF01\u5168\u80FD\u529B\u304C\u7206\u767A\u7684\u306B\u6025\u6210\u9577\uFF01`;
+      headline = newAbility ? `\u5927\u5F53\u305F\u308A\uFF01\uFF01 \u7279\u6B8A\u80FD\u529B\u300C${newAbility.name}\u300D\u3092\u899A\u9192\uFF01` : `\u5927\u5F53\u305F\u308A\uFF01\uFF01 \u5168\u80FD\u529B\u304C\u5927\u304D\u304F\u6025\u6210\u9577\uFF01`;
     }
     return {
       hero: updatedHero,
@@ -873,15 +991,268 @@
   var WORLD_HEIGHT = 920;
   var GROUND_Y = 740;
   var GRAVITY = 1350;
-  var GROUND_SEGMENTS = [
-    [0, 960],
-    [1100, 1980],
-    [2120, 3040],
-    [3190, 4120],
-    [4260, WORLD_WIDTH]
-  ];
-  var SPIKE_XS = [840, 1740, 2760, 3660, 4440];
+  var GOAL_X = 5080;
   var FIXED_STEP_SEC = 1 / 60;
+  var LAYOUT_A = {
+    ground: [
+      [0, 960],
+      [1100, 1980],
+      [2120, 3040],
+      [3190, 4120],
+      [4260, WORLD_WIDTH]
+    ],
+    spikes: [840, 1740, 2760, 3660, 4440],
+    platforms: [
+      { x: 460, y: 635, scale: 0.56 },
+      { x: 740, y: 550, scale: 0.56 },
+      { x: 1030, y: 650, scale: 0.52 },
+      { x: 1330, y: 625, scale: 0.58 },
+      { x: 1620, y: 515, scale: 0.55 },
+      { x: 1850, y: 625, scale: 0.55 },
+      { x: 2050, y: 645, scale: 0.5 },
+      { x: 2340, y: 620, scale: 0.6 },
+      { x: 2630, y: 515, scale: 0.56 },
+      { x: 2890, y: 425, scale: 0.54 },
+      { x: 3115, y: 645, scale: 0.52 },
+      { x: 3440, y: 615, scale: 0.58 },
+      { x: 3730, y: 510, scale: 0.58 },
+      { x: 4e3, y: 420, scale: 0.52 },
+      { x: 4190, y: 645, scale: 0.52 },
+      { x: 4520, y: 615, scale: 0.6 },
+      { x: 4780, y: 530, scale: 0.54 }
+    ],
+    monsters: [
+      { kind: "slime", x: 560, y: GROUND_Y, span: 150 },
+      { kind: "slime", x: 1280, y: GROUND_Y, span: 170 },
+      { kind: "bat", x: 1540, y: 550, span: 160 },
+      { kind: "knight", x: 1680, y: GROUND_Y, span: 140 },
+      { kind: "slime", x: 2340, y: GROUND_Y, span: 170 },
+      { kind: "bat", x: 2560, y: 490, span: 170 },
+      { kind: "knight", x: 2820, y: GROUND_Y, span: 150 },
+      { kind: "slime", x: 3380, y: GROUND_Y, span: 160 },
+      { kind: "bat", x: 3650, y: 490, span: 180 },
+      { kind: "knight", x: 3900, y: GROUND_Y, span: 160 },
+      { kind: "slime", x: 4380, y: GROUND_Y, span: 130 },
+      { kind: "knight", x: 4680, y: GROUND_Y, span: 150 },
+      { kind: "bat", x: 4820, y: 480, span: 140 }
+    ],
+    coins: [
+      [320, 680],
+      [375, 680],
+      [460, 565],
+      [510, 565],
+      [1030, 580],
+      [1310, 555],
+      [1360, 555],
+      [1830, 555],
+      [1880, 555],
+      [2050, 575],
+      [2310, 550],
+      [2370, 550],
+      [2630, 445],
+      [2860, 355],
+      [2920, 355],
+      [3115, 575],
+      [3420, 545],
+      [3470, 545],
+      [3710, 440],
+      [3760, 440],
+      [4190, 575],
+      [4500, 545],
+      [4550, 545]
+    ],
+    boosters: [
+      [740, 480],
+      [1620, 445],
+      [2890, 355],
+      [3730, 440],
+      [4e3, 350],
+      [4780, 460]
+    ]
+  };
+  var LAYOUT_B = {
+    ground: [
+      [0, 900],
+      [1050, 1920],
+      [2080, 2980],
+      [3140, 4060],
+      [4220, WORLD_WIDTH]
+    ],
+    spikes: [780, 1620, 2620, 3560, 4480],
+    platforms: [
+      { x: 420, y: 630, scale: 0.56 },
+      { x: 700, y: 545, scale: 0.56 },
+      { x: 1080, y: 645, scale: 0.52 },
+      { x: 1380, y: 620, scale: 0.58 },
+      { x: 1660, y: 510, scale: 0.55 },
+      { x: 1900, y: 620, scale: 0.55 },
+      { x: 2100, y: 640, scale: 0.5 },
+      { x: 2380, y: 615, scale: 0.6 },
+      { x: 2660, y: 510, scale: 0.56 },
+      { x: 2920, y: 420, scale: 0.54 },
+      { x: 3160, y: 640, scale: 0.52 },
+      { x: 3480, y: 610, scale: 0.58 },
+      { x: 3760, y: 505, scale: 0.58 },
+      { x: 4020, y: 415, scale: 0.52 },
+      { x: 4240, y: 640, scale: 0.52 },
+      { x: 4560, y: 610, scale: 0.6 },
+      { x: 4820, y: 525, scale: 0.54 }
+    ],
+    monsters: [
+      { kind: "slime", x: 520, y: GROUND_Y, span: 150 },
+      { kind: "bat", x: 1150, y: 560, span: 150 },
+      { kind: "slime", x: 1400, y: GROUND_Y, span: 170 },
+      { kind: "knight", x: 1740, y: GROUND_Y, span: 140 },
+      { kind: "bat", x: 2300, y: 500, span: 160 },
+      { kind: "slime", x: 2560, y: GROUND_Y, span: 170 },
+      { kind: "knight", x: 2880, y: GROUND_Y, span: 150 },
+      { kind: "slime", x: 3400, y: GROUND_Y, span: 160 },
+      { kind: "bat", x: 3680, y: 500, span: 170 },
+      { kind: "knight", x: 3980, y: GROUND_Y, span: 150 },
+      { kind: "slime", x: 4460, y: GROUND_Y, span: 130 },
+      { kind: "knight", x: 4740, y: GROUND_Y, span: 130 },
+      { kind: "bat", x: 4920, y: 480, span: 110 }
+    ],
+    coins: [
+      [300, 680],
+      [355, 680],
+      [420, 560],
+      [470, 560],
+      [1080, 575],
+      [1360, 550],
+      [1410, 550],
+      [1880, 550],
+      [1930, 550],
+      [2100, 570],
+      [2360, 545],
+      [2420, 545],
+      [2660, 440],
+      [2900, 350],
+      [2960, 350],
+      [3160, 570],
+      [3460, 540],
+      [3510, 540],
+      [3740, 435],
+      [3790, 435],
+      [4240, 570],
+      [4540, 540],
+      [4590, 540]
+    ],
+    boosters: [
+      [700, 475],
+      [1660, 440],
+      [2920, 350],
+      [3760, 435],
+      [4020, 345],
+      [4820, 455]
+    ]
+  };
+  var LAYOUT_C = {
+    ground: [
+      [0, 1020],
+      [1170, 2040],
+      [2190, 3120],
+      [3270, 4200],
+      [4350, WORLD_WIDTH]
+    ],
+    spikes: [880, 1740, 2780, 3680, 4620],
+    platforms: [
+      { x: 480, y: 625, scale: 0.56 },
+      { x: 770, y: 540, scale: 0.56 },
+      { x: 1100, y: 640, scale: 0.52 },
+      { x: 1400, y: 615, scale: 0.58 },
+      { x: 1690, y: 505, scale: 0.55 },
+      { x: 1930, y: 615, scale: 0.55 },
+      { x: 2130, y: 635, scale: 0.5 },
+      { x: 2420, y: 610, scale: 0.6 },
+      { x: 2700, y: 505, scale: 0.56 },
+      { x: 2960, y: 415, scale: 0.54 },
+      { x: 3200, y: 635, scale: 0.52 },
+      { x: 3520, y: 605, scale: 0.58 },
+      { x: 3800, y: 500, scale: 0.58 },
+      { x: 4070, y: 410, scale: 0.52 },
+      { x: 4270, y: 635, scale: 0.52 },
+      { x: 4600, y: 605, scale: 0.6 },
+      { x: 4860, y: 520, scale: 0.54 }
+    ],
+    monsters: [
+      { kind: "knight", x: 560, y: GROUND_Y, span: 140 },
+      { kind: "slime", x: 1300, y: GROUND_Y, span: 160 },
+      { kind: "knight", x: 1560, y: GROUND_Y, span: 140 },
+      { kind: "bat", x: 1820, y: 540, span: 150 },
+      { kind: "knight", x: 2380, y: GROUND_Y, span: 150 },
+      { kind: "slime", x: 2680, y: GROUND_Y, span: 160 },
+      { kind: "bat", x: 2920, y: 480, span: 160 },
+      { kind: "knight", x: 3420, y: GROUND_Y, span: 150 },
+      { kind: "slime", x: 3720, y: GROUND_Y, span: 150 },
+      { kind: "knight", x: 4020, y: GROUND_Y, span: 160 },
+      { kind: "bat", x: 4480, y: 470, span: 150 },
+      { kind: "knight", x: 4760, y: GROUND_Y, span: 130 },
+      { kind: "slime", x: 4920, y: GROUND_Y, span: 100 }
+    ],
+    coins: [
+      [330, 680],
+      [385, 680],
+      [480, 555],
+      [530, 555],
+      [1100, 570],
+      [1380, 545],
+      [1430, 545],
+      [1910, 545],
+      [1960, 545],
+      [2130, 565],
+      [2390, 540],
+      [2450, 540],
+      [2700, 435],
+      [2930, 345],
+      [2990, 345],
+      [3200, 565],
+      [3500, 535],
+      [3550, 535],
+      [3780, 430],
+      [3830, 430],
+      [4270, 565],
+      [4580, 535],
+      [4630, 535]
+    ],
+    boosters: [
+      [770, 470],
+      [1690, 435],
+      [2960, 345],
+      [3800, 430],
+      [4070, 340],
+      [4860, 450]
+    ]
+  };
+  var STAGE_LAYOUTS = [LAYOUT_A, LAYOUT_B, LAYOUT_C];
+  var STAGE_THEMES = [
+    { sky: 16777215, hills: 16777215, ground: 16777215 },
+    // 1 朝
+    { sky: 16774872, hills: 16772804, ground: 16777215 },
+    // 2 昼
+    { sky: 16767398, hills: 16760986, ground: 16111536 },
+    // 3 夕方
+    { sky: 16757630, hills: 15241062, ground: 15254426 },
+    // 4 夕暮れ
+    { sky: 14268646, hills: 11833033, ground: 14205624 },
+    // 5 黄昏
+    { sky: 9413593, hills: 7176115, ground: 10134671 },
+    // 6 薄暮
+    { sky: 6715565, hills: 5069967, ground: 7833439 },
+    // 7 夜
+    { sky: 5070740, hills: 3820152, ground: 6255440 },
+    // 8 深夜
+    { sky: 6124715, hills: 4610442, ground: 7176537 },
+    // 9 未明
+    { sky: 16763299, hills: 15772030, ground: 16111536 }
+    // 10 夜明け
+  ];
+  function stageLayout(stageIndex) {
+    return STAGE_LAYOUTS[(Math.max(1, stageIndex) - 1) % STAGE_LAYOUTS.length];
+  }
+  function stageTheme(stageIndex) {
+    return STAGE_THEMES[(Math.max(1, stageIndex) - 1) % STAGE_THEMES.length];
+  }
   var ActionScene = class extends phaser_shim_default.Scene {
     constructor() {
       super("ActionScene");
@@ -892,7 +1263,9 @@
         defeated: 0,
         score: 0,
         progress: 0,
-        timeSec: 0
+        timeSec: 0,
+        stage: 1,
+        speed: 1
       };
       this.facing = 1;
       this.jumpsUsed = 0;
@@ -915,6 +1288,8 @@
       this.autoPlay = true;
       this.speedMultiplier = 1;
       this.inExtraStep = false;
+      this.difficulty = 3;
+      this.layout = LAYOUT_A;
     }
     init(data) {
       const fallbackHero = {
@@ -947,6 +1322,8 @@
       this.autoPlay = data?.autoPlay ?? true;
       this.speedMultiplier = [1, 2, 3].includes(data?.speed ?? 1) ? data?.speed : 1;
       this.inExtraStep = false;
+      this.difficulty = Math.min(6, Math.max(1, Math.floor(data?.difficulty ?? 3)));
+      this.layout = stageLayout(this.stageIndex);
       const maxHp = Math.round(60 + this.hero.stats.hp * 1.6);
       this.runtime = {
         hp: maxHp,
@@ -1003,45 +1380,22 @@
       });
     }
     buildStage() {
-      const groundSegments = [
-        [0, 960],
-        [1100, 1980],
-        [2120, 3040],
-        [3190, 4120],
-        [4260, WORLD_WIDTH]
-      ];
-      for (const [x0, x1] of groundSegments) {
+      const layout = this.layout;
+      const theme = stageTheme(this.stageIndex);
+      this.backdrop.sky.setTint(theme.sky);
+      this.backdrop.hills.setTint(theme.hills);
+      for (const [x0, x1] of layout.ground) {
         const segW = x1 - x0;
         const dirtH = WORLD_HEIGHT - GROUND_Y + 200;
         const dirt = this.add.tileSprite(x0, GROUND_Y, segW, dirtH, "ground_dirt").setOrigin(0, 0).setDepth(-4);
         dirt.setTileScale(0.36, 0.36);
-        this.add.tileSprite(x0, GROUND_Y - 6, segW, 32, "grass_strip").setOrigin(0, 0).setDepth(-3);
+        dirt.setTint(theme.ground);
+        this.add.tileSprite(x0, GROUND_Y - 6, segW, 32, "grass_strip").setOrigin(0, 0).setDepth(-3).setTint(theme.ground);
         const col = this.add.zone(x0 + segW / 2, GROUND_Y + 40, segW, 80);
         this.physics.add.existing(col, true);
         this.platforms.add(col);
       }
-      const platformDefs = [
-        { x: 460, y: 635, scale: 0.56 },
-        { x: 740, y: 550, scale: 0.56 },
-        { x: 1030, y: 650, scale: 0.52 },
-        { x: 1330, y: 625, scale: 0.58 },
-        { x: 1620, y: 515, scale: 0.55 },
-        { x: 1850, y: 625, scale: 0.55 },
-        { x: 2050, y: 645, scale: 0.5 },
-        { x: 2340, y: 620, scale: 0.6 },
-        { x: 2630, y: 515, scale: 0.56 },
-        { x: 2890, y: 425, scale: 0.54 },
-        // high secret platform
-        { x: 3115, y: 645, scale: 0.52 },
-        { x: 3440, y: 615, scale: 0.58 },
-        { x: 3730, y: 510, scale: 0.58 },
-        { x: 4e3, y: 420, scale: 0.52 },
-        // high secret platform
-        { x: 4190, y: 645, scale: 0.52 },
-        { x: 4520, y: 615, scale: 0.6 },
-        { x: 4780, y: 530, scale: 0.54 }
-      ];
-      for (const p of platformDefs) {
+      for (const p of layout.platforms) {
         const sc = p.scale ?? 0.56;
         const plat = this.platforms.create(p.x, p.y, "platform_block");
         plat.setScale(sc).setDepth(1);
@@ -1050,8 +1404,7 @@
         body.setSize(366 * sc, 56 * sc);
         body.setOffset(73 * sc, 46 * sc);
       }
-      const spikeXs = [840, 1740, 2760, 3660, 4440];
-      for (const sx of spikeXs) {
+      for (const sx of layout.spikes) {
         const sp = this.hazards.create(sx, GROUND_Y, "spike_hazard");
         sp.setOrigin(0.5, 1).setDepth(2);
         sp.refreshBody();
@@ -1059,34 +1412,11 @@
         body.setSize(80, 24);
         body.setOffset(8, 12);
       }
-      const monsterSpawns = [
-        { kind: "slime", x: 560, y: GROUND_Y, span: 150 },
-        { kind: "slime", x: 1280, y: GROUND_Y, span: 170 },
-        { kind: "bat", x: 1540, y: 550, span: 160 },
-        { kind: "knight", x: 1680, y: GROUND_Y, span: 140 },
-        { kind: "slime", x: 2340, y: GROUND_Y, span: 170 },
-        { kind: "bat", x: 2560, y: 490, span: 170 },
-        { kind: "knight", x: 2820, y: GROUND_Y, span: 150 },
-        { kind: "slime", x: 3380, y: GROUND_Y, span: 160 },
-        { kind: "bat", x: 3650, y: 490, span: 180 },
-        { kind: "knight", x: 3900, y: GROUND_Y, span: 160 },
-        { kind: "slime", x: 4380, y: GROUND_Y, span: 130 },
-        { kind: "knight", x: 4680, y: GROUND_Y, span: 150 },
-        { kind: "bat", x: 4820, y: 480, span: 140 }
-      ];
-      for (let i = 0; i < monsterSpawns.length; i++) {
-        const m = monsterSpawns[i];
+      for (let i = 0; i < layout.monsters.length; i++) {
+        const m = layout.monsters[i];
         this.spawnMonster(m.kind, m.x, m.y, m.span, i * 0.9);
       }
-      const boosterPositions = [
-        [740, 480],
-        [1620, 445],
-        [2890, 355],
-        [3730, 440],
-        [4e3, 350],
-        [4780, 460]
-      ];
-      for (const [bx, by] of boosterPositions) {
+      for (const [bx, by] of layout.boosters) {
         const b = this.boosters.create(bx, by, "booster_golden");
         b.setScale(0.19).setDepth(6);
         const body = b.body;
@@ -1101,42 +1431,17 @@
           ease: "Sine.easeInOut"
         });
       }
-      const coinPositions = [
-        [320, 680],
-        [375, 680],
-        [460, 565],
-        [510, 565],
-        [1030, 580],
-        [1310, 555],
-        [1360, 555],
-        [1830, 555],
-        [1880, 555],
-        [2050, 575],
-        [2310, 550],
-        [2370, 550],
-        [2630, 445],
-        [2860, 355],
-        [2920, 355],
-        [3115, 575],
-        [3420, 545],
-        [3470, 545],
-        [3710, 440],
-        [3760, 440],
-        [4190, 575],
-        [4500, 545],
-        [4550, 545]
-      ];
-      for (const [cx, cy] of coinPositions) {
+      for (const [cx, cy] of layout.coins) {
         this.spawnCoin(cx, cy);
       }
-      this.goalGate = this.physics.add.sprite(5080, GROUND_Y, "goal_gate");
+      this.goalGate = this.physics.add.sprite(GOAL_X, GROUND_Y, "goal_gate");
       this.goalGate.setOrigin(0.5, 1).setScale(0.52).setDepth(5);
       const gBody = this.goalGate.body;
       gBody.setAllowGravity(false);
       gBody.setImmovable(true);
       gBody.setSize(220, 290, false);
       gBody.setOffset(146, 200);
-      this.add.text(5080, GROUND_Y - 220, "\u{1F3C1} \u30B4\u30FC\u30EB\uFF01", {
+      this.add.text(GOAL_X, GROUND_Y - 220, "\u30B4\u30FC\u30EB\uFF01", {
         fontFamily: "'VarelaRound', 'Hiragino Maru Gothic ProN', 'IPAPGothic', sans-serif",
         fontSize: "26px",
         fontStyle: "bold",
@@ -1177,7 +1482,7 @@
       sprite.play(anim);
       const scale = stageMonsterScale(this.stageIndex);
       const baseHp = kind === "knight" ? 56 : kind === "bat" ? 28 : 24;
-      const maxHp = Math.round(baseHp * scale.hp);
+      const maxHp = Math.round(baseHp * scale.hp * difficultyDef(this.difficulty).monsterHpMul);
       const data = {
         kind,
         hp: maxHp,
@@ -1194,8 +1499,16 @@
       sprite.setData("monster", data);
       body.setVelocityX(-data.speed);
     }
+    // Age appearance sets (2026-12-05): the hero's look changes with age —
+    // 15-30 base, 40-60 '_m', 70-100 '_o'. All sets share the same frame
+    // geometry, so sprite size and the physics body never change with age.
+    ageSuffix() {
+      if (this.hero.age >= 70) return "_o";
+      if (this.hero.age >= 40) return "_m";
+      return "";
+    }
     createPlayer() {
-      this.player = this.physics.add.sprite(140, GROUND_Y - 10, "hero_teen");
+      this.player = this.physics.add.sprite(140, GROUND_Y - 10, `hero_teen${this.ageSuffix()}`);
       this.player.setOrigin(0.5, 1).setScale(0.3).setDepth(10);
       this.player.setCollideWorldBounds(true);
       const body = this.player.body;
@@ -1203,7 +1516,7 @@
       body.setOffset(196, 236);
       body.setMaxVelocity(750, 980);
       this.player.on("animationcomplete", (anim) => {
-        if (anim.key === "hero_attack") {
+        if (anim.key.startsWith("hero_attack")) {
           this.attackTimer = 0;
           this.attackHitSet.clear();
         }
@@ -1311,7 +1624,7 @@
       }
       this.runtime.score += 200;
       spawnConfettiBurst(this, x, y, 20, 30, 1);
-      this.spawnPopup(x, y - 24, `\u{1F34E} ${labels[pick]}`, "#ffd84d");
+      this.spawnPopup(x, y - 24, labels[pick], "#ffd84d");
     }
     computeAttackDamage(isCritForce) {
       const base = 14 + this.hero.stats.atk * 1.2;
@@ -1329,7 +1642,7 @@
       this.spawnPopup(
         monster.x,
         monster.y - 54,
-        isBig ? `\u{1F4A5} ${dmg}!` : `${dmg}`,
+        isBig ? `${dmg}\uFF01` : `${dmg}`,
         isBig ? "#ffbe0b" : "#ffffff"
       );
       const knockDir = monster.x >= this.player.x ? 1 : -1;
@@ -1363,7 +1676,8 @@
     hurtPlayer(damage, sourceX) {
       if (this.invulnTimer > 0 || this.dashTimer > 0 || this.finished) return;
       const mitigation = Math.min(0.4, this.hero.stats.hp * 22e-4);
-      const finalDmg = Math.max(4, Math.round(damage * (1 - mitigation)));
+      const scaled = damage * difficultyDef(this.difficulty).monsterDmgMul;
+      const finalDmg = Math.max(4, Math.round(scaled * (1 - mitigation)));
       this.runtime.hp = Math.max(0, this.runtime.hp - finalDmg);
       this.invulnTimer = 1.05;
       audio.playSfx("hurt", 0.6);
@@ -1436,13 +1750,14 @@
         }
       }
       if (onGround) {
-        const spikeAhead = SPIKE_XS.some((sx) => sx - px > 0 && sx - px < 150);
+        const spikeAhead = this.layout.spikes.some((sx) => sx - px > 0 && sx - px < 150);
         let gapAhead = false;
-        for (let i = 0; i < GROUND_SEGMENTS.length; i++) {
-          const [s0, s1] = GROUND_SEGMENTS[i];
+        const segments = this.layout.ground;
+        for (let i = 0; i < segments.length; i++) {
+          const [s0, s1] = segments[i];
           if (px >= s0 && px < s1) {
             const distToEdge = s1 - px;
-            const next = GROUND_SEGMENTS[i + 1];
+            const next = segments[i + 1];
             if (distToEdge > 0 && distToEdge < 150 && next && next[0] - s1 > 60) {
               gapAhead = true;
             }
@@ -1509,8 +1824,8 @@
       this.attackCooldown = Math.max(0.22, 0.42 - atkSpeedBonus);
       this.attackHitSet.clear();
       audio.playSfx("attack", 0.55);
-      this.player.setTexture("hero_teen_attack");
-      this.player.play("hero_attack", true);
+      this.player.setTexture(`hero_teen_attack${this.ageSuffix()}`);
+      this.player.play(`hero_attack${this.ageSuffix()}`, true);
       if (this.hero.abilities.includes("piercingWave")) {
         const wave = this.slashWaves.create(
           this.player.x + this.facing * 42,
@@ -1561,6 +1876,10 @@
     }
     update(_time, delta) {
       if (this.finished || this.paused) return;
+      if (hasReachedGoal(this.player.x, GOAL_X)) {
+        this.triggerGoalClear();
+        return;
+      }
       if (!this.inExtraStep && this.speedMultiplier > 1) {
         this.inExtraStep = true;
         try {
@@ -1640,10 +1959,12 @@
         }
       }
       if (this.attackTimer <= 0) {
+        const suffix = this.ageSuffix();
+        const walkAnim = `hero_walk${suffix}`;
         if (Math.abs(body.velocity.x) > 25 && onGround) {
-          if (this.player.anims.currentAnim?.key !== "hero_walk") {
-            this.player.setTexture("hero_teen_walk");
-            this.player.play("hero_walk", true);
+          if (this.player.anims.currentAnim?.key !== walkAnim) {
+            this.player.setTexture(`hero_teen_walk${suffix}`);
+            this.player.play(walkAnim, true);
           }
           this.player.anims.timeScale = phaser_shim_default.Math.Clamp(
             Math.abs(body.velocity.x) / 260,
@@ -1654,8 +1975,9 @@
           if (this.player.anims.isPlaying) {
             this.player.stop();
           }
-          if (this.player.texture.key !== "hero_teen") {
-            this.player.setTexture("hero_teen");
+          const idleKey = `hero_teen${suffix}`;
+          if (this.player.texture.key !== idleKey) {
+            this.player.setTexture(idleKey);
           }
         }
       }
@@ -1714,7 +2036,7 @@
         pullGroup(this.boosters);
       }
       this.backdrop.scroll(this.cameras.main.scrollX, 0);
-      this.runtime.progress = phaser_shim_default.Math.Clamp((this.player.x - 140) / (5080 - 140), 0, 1);
+      this.runtime.progress = phaser_shim_default.Math.Clamp((this.player.x - 140) / (GOAL_X - 140), 0, 1);
       this.hudSyncTimer += dt;
       if (this.hudSyncTimer >= 0.08) {
         this.hudSyncTimer = 0;
@@ -1758,6 +2080,9 @@
       this.currentStage = 1;
       this.nextAge = 15;
       this.legendClear = false;
+      this.difficulty = 3;
+      this.batchSummary = null;
+      this.lastHudKey = "";
       this.root = root;
       this.cb = cb;
     }
@@ -1776,6 +2101,8 @@
       if (partial.currentStage !== void 0) this.currentStage = partial.currentStage;
       if (partial.nextAge !== void 0) this.nextAge = partial.nextAge;
       if (partial.legendClear !== void 0) this.legendClear = partial.legendClear;
+      if (partial.difficulty !== void 0) this.difficulty = partial.difficulty;
+      if (partial.batchSummary !== void 0) this.batchSummary = partial.batchSummary;
       if (partial.modal !== void 0) {
         this.modal = partial.modal;
         if (this.modal === "saveHero" && this.hero) {
@@ -1786,7 +2113,42 @@
         this.reelDisplay = this.lastRoll.reels;
       }
       this.manageReelAnim();
+      const hudKey = [
+        this.screen,
+        this.modal,
+        this.paused,
+        this.actionState?.speed ?? 0,
+        this.actionState?.stage ?? 0,
+        this.hero?.id ?? "",
+        this.hero?.age ?? 0
+      ].join("|");
+      if (this.screen === "playing" && hudKey === this.lastHudKey && this.patchActionHud()) {
+        return;
+      }
+      this.lastHudKey = hudKey;
       this.render();
+    }
+    // In-place update of the action HUD's dynamic fields. Returns false if
+    // the HUD DOM is not present (caller then falls back to a full render).
+    patchActionHud() {
+      const st = this.actionState;
+      if (!st) return false;
+      const hpFill = document.getElementById("hud-hp-fill");
+      const hpText = document.getElementById("hud-hp-text");
+      const progFill = document.getElementById("hud-prog-fill");
+      const progText = document.getElementById("hud-prog-text");
+      const coins = document.getElementById("hud-coins");
+      const score = document.getElementById("hud-score");
+      if (!hpFill || !hpText || !progFill || !progText || !coins || !score) return false;
+      const hpPct = Math.max(0, Math.min(100, Math.round(st.hp / Math.max(1, st.maxHp) * 100)));
+      hpFill.style.width = `${hpPct}%`;
+      hpText.textContent = `HP ${st.hp} / ${st.maxHp}`;
+      const progPct = Math.round(st.progress * 100);
+      progFill.style.width = `${progPct}%`;
+      progText.textContent = `\u30B4\u30FC\u30EB\u307E\u3067 ${progPct}%`;
+      coins.textContent = `\u30B3\u30A4\u30F3 ${st.coins}`;
+      score.textContent = `\u30B9\u30B3\u30A2 ${st.score}`;
+      return true;
     }
     showToast(msg) {
       this.toastText = msg;
@@ -1837,6 +2199,8 @@
         html += this.renderSavesModal();
       } else if (this.modal === "saveHero") {
         html += this.renderSaveHeroModal();
+      } else if (this.modal === "credits") {
+        html += this.renderCreditsModal();
       }
       if (this.toastText) {
         html += `
@@ -1851,39 +2215,55 @@
     }
     renderTitle() {
       const recHtml = this.records.bestScore > 0 || this.records.clears > 0 ? `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:4px;">
-             <span class="story-badge" style="font-size:13px;">\u{1F3C6} \u6700\u9AD8\u30B9\u30B3\u30A2 ${this.records.bestScore}</span>
-             <span class="story-badge" style="font-size:13px;">\u{1F6A9} \u30AF\u30EA\u30A2 ${this.records.clears}\u56DE</span>
+             <span class="story-badge" style="font-size:13px;">\u6700\u9AD8\u30B9\u30B3\u30A2 ${this.records.bestScore}</span>
+             <span class="story-badge" style="font-size:13px;">\u30AF\u30EA\u30A2 ${this.records.clears}\u56DE</span>
            </div>` : "";
       const frontierHtml = this.frontierStage > 0 ? `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:6px;">
-             <span class="story-badge" style="font-size:13px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u{1F5FA}\uFE0F \u5230\u9054\u30B9\u30C6\u30FC\u30B8 ${this.frontierStage} / 10</span>
-             <span class="story-badge" style="font-size:13px;">\u27A1\uFE0F \u6B21\u306E\u51FA\u6483\u306F\u30B9\u30C6\u30FC\u30B8 ${Math.min(this.frontierStage + 1, 10)} \u304B\u3089</span>
+             <span class="story-badge" style="font-size:13px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u5230\u9054\u30B9\u30C6\u30FC\u30B8 ${this.frontierStage} / 10</span>
+             <span class="story-badge" style="font-size:13px;">\u6B21\u306E\u51FA\u6483\u306F\u30B9\u30C6\u30FC\u30B8 ${Math.min(this.frontierStage + 1, 10)} \u304B\u3089</span>
            </div>` : "";
+      const diffBtn = (level) => `
+      <button class="btn-game btn-sm btn-difficulty interactive" data-difficulty="${level}" style="padding:5px 10px;font-size:13px;${this.difficulty === level ? "background:linear-gradient(180deg,#ffd84d,#f59e0b);color:#4b2b14;" : "background:linear-gradient(180deg,#94a3b8,#64748b);"}">\u8A2D\u5B9A${level}</button>`;
+      const line100 = requiredStatsForAge(100, this.difficulty);
+      const difficultyHtml = `
+      <div style="margin-top:12px;border-top:2px dashed #d6b88d;padding-top:10px;">
+        <div style="font-size:13px;font-weight:900;color:#5c371c;margin-bottom:6px;">\u96E3\u6613\u5EA6\uFF08\u30B9\u30ED\u30C3\u30C8\u306E\u51FA\u3084\u3059\u3055\uFF09</div>
+        <div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;">
+          ${[1, 2, 3, 4, 5, 6].map(diffBtn).join("")}
+        </div>
+        <div style="margin-top:6px;font-size:11.5px;font-weight:700;color:#7d4822;line-height:1.5;">
+          \u73FE\u5728\u306F\u8A2D\u5B9A${this.difficulty}\uFF1A\u5927\u5F53\u305F\u308A\u7D04${Math.round(DIFFICULTY_SETTINGS[this.difficulty].jackpotP * 100)}% / \u5E74\u3002
+          100\u6B73\u30B9\u30C6\u30FC\u30B8\u306E\u76EE\u5B89\u30E9\u30A4\u30F3\u306F \u653B\u6483${line100.atk}\u30FB\u4F53\u529B${line100.hp}\uFF08\u8001\u5316\u5F8C\u306E\u80FD\u529B\u3067\u5224\u5B9A\uFF09
+        </div>
+      </div>`;
       return `
-      <div style="display:flex;justify-content:flex-end;">
-        <button id="btn-mute" class="btn-game btn-slate btn-sm">${this.muted ? "\u{1F507} \u97F3\u30AA\u30D5" : "\u{1F50A} \u97F3\u30AA\u30F3"}</button>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button id="btn-credits" class="btn-game btn-slate btn-sm">\u30AF\u30EC\u30B8\u30C3\u30C8</button>
+        <button id="btn-mute" class="btn-game btn-slate btn-sm">${this.muted ? "\u97F3\u30AA\u30D5" : "\u97F3\u30AA\u30F3"}</button>
       </div>
       <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding-bottom:12px;">
         <div class="story-panel" style="padding:clamp(14px,3vh,22px) clamp(16px,4vw,26px);max-width:540px;width:100%;text-align:center;">
-          <div class="story-badge" style="font-size:13px;margin-bottom:6px;">\u{1F3B0} \u80B2\u6210 \xD7 2D\u30A2\u30AF\u30B7\u30E7\u30F3\uFF01</div>
+          <div class="story-badge" style="font-size:13px;margin-bottom:6px;">\u80B2\u6210 \xD7 2D\u30A2\u30AF\u30B7\u30E7\u30F3</div>
           <h1 style="margin:2px 0 6px;font-size:clamp(24px,4.8vw,38px);line-height:1.15;color:#d62839;text-shadow:0 3px 0 #ffd166;">
             \u904B\u547D\u30B9\u30ED\u30C3\u30C8\u82F1\u96C4\u4F1D
           </h1>
           <p style="margin:0 0 10px;font-size:clamp(13px,2.2vw,15px);font-weight:700;line-height:1.45;color:#5c371c;">
-            \u751F\u307E\u308C\u305F\u77AC\u9593\u306E<b>1\u6B73</b>\u304B\u3089<b>15\u6B73</b>\u307E\u3067\u6BCE\u5E74\u30B9\u30ED\u30C3\u30C8\u3067\u80FD\u529B\u30AC\u30C1\u30E3\uFF01<br/>
-            \u5927\u5F53\u305F\u308A\u3067\u7279\u6B8A\u80FD\u529B\u3092\u899A\u9192\u3057\u3001\u80B2\u3066\u305F\u82F1\u96C4\u3067\u30B9\u30C6\u30FC\u30B8\u3092\u99C6\u3051\u629C\u3051\u3088\u3046\uFF01<br/>
+            \u751F\u307E\u308C\u305F\u77AC\u9593\u306E<b>1\u6B73</b>\u304B\u3089<b>15\u6B73</b>\u307E\u3067\u6BCE\u5E74\u30B9\u30ED\u30C3\u30C8\u3067\u80FD\u529B\u30AC\u30C1\u30E3\u3002<br/>
+            \u5927\u5F53\u305F\u308A\u3067\u7279\u6B8A\u80FD\u529B\u3092\u899A\u9192\u3057\u3001\u80B2\u3066\u305F\u82F1\u96C4\u3067\u30B9\u30C6\u30FC\u30B8\u3092\u99C6\u3051\u629C\u3051\u3088\u3046\u3002<br/>
             \u30A2\u30AF\u30B7\u30E7\u30F3\u306F<b>\u30AA\u30FC\u30C8\u9032\u884C</b>\u3002\u82F1\u96C4\u306F\u6B73\u3092\u91CD\u306D\u308B\u3054\u3068\u306B\u8870\u3048\u3066\u3044\u304F\u2014\u2014<br/>
-            100\u6B73\u306E\u9650\u754C\u307E\u3067\u3001\u3069\u3053\u307E\u3067\u9032\u3081\u308B\u304B\u898B\u5C4A\u3051\u3088\u3046\uFF01
+            100\u6B73\u306E\u9650\u754C\u307E\u3067\u3001\u3069\u3053\u307E\u3067\u9032\u3081\u308B\u304B\u898B\u5C4A\u3051\u3088\u3046\u3002
           </p>
           ${recHtml}
           ${frontierHtml}
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
             <button id="btn-start-raising" data-start="true" aria-label="Start" class="btn-game btn-primary" style="font-size:clamp(16px,2.6vw,19px);padding:12px 20px;">
-              \u2728 \u5192\u967A\u3092\u306F\u3058\u3081\u308B\uFF081\u6B73\u304B\u3089\uFF09
+              \u5192\u967A\u3092\u306F\u3058\u3081\u308B\uFF081\u6B73\u304B\u3089\uFF09
             </button>
             <button id="btn-open-saves" class="btn-game btn-blue" style="font-size:clamp(14px,2.2vw,16px);padding:10px 18px;">
-              \u{1F4DA} \u4FDD\u5B58\u3057\u305F\u82F1\u96C4\u3067\u51FA\u6483\uFF08${this.savedHeroes.length}\u4EBA\uFF09
+              \u4FDD\u5B58\u3057\u305F\u82F1\u96C4\u3067\u51FA\u6483\uFF08${this.savedHeroes.length}\u4EBA\uFF09
             </button>
           </div>
+          ${difficultyHtml}
           <div style="margin-top:10px;font-size:12px;font-weight:700;color:#7d4822;">
             \u30A2\u30AF\u30B7\u30E7\u30F3\u306F\u30AA\u30FC\u30C8\u9032\u884C\uFF08\u64CD\u4F5C\u4E0D\u8981\uFF09\u3002\u500D\u901F\u306F 1 / 2 / 3 \u30AD\u30FC\u3067\u3082\u5207\u308A\u66FF\u3048\u3089\u308C\u307E\u3059
           </div>
@@ -1898,17 +2278,17 @@
       const isDone = h.age >= 15;
       const stageName = h.age <= 5 ? "\u4E73\u5150\u671F" : h.age <= 10 ? "\u5C11\u5E74\u671F" : isDone ? "\u82F1\u96C4\u30FB15\u6B73" : "\u9752\u5E74\u671F";
       const bannerClass = this.lastRoll?.tier === "jackpot" ? "background:linear-gradient(90deg,#ffd84d,#ff9f1c);color:#4b2b14;" : this.lastRoll?.tier === "lucky" ? "background:linear-gradient(90deg,#fde047,#a3e635);color:#4b2b14;" : "background:#fff3d6;color:#5c371c;";
-      const bannerText = this.spinning ? "\u{1F3B0} \u904B\u547D\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026\uFF01" : this.lastRoll ? this.lastRoll.headline : "\u{1F476} \u82F1\u96C4\u304C\u8A95\u751F\u3057\u305F\uFF01\u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3057\u30661\u6B73\u305A\u3064\u6210\u9577\u3057\u3088\u3046\uFF01";
+      const bannerText = this.spinning ? "\u904B\u547D\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026" : this.lastRoll ? this.lastRoll.headline : "\u82F1\u96C4\u304C\u8A95\u751F\u3057\u305F\u3002\u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3057\u30661\u6B73\u305A\u3064\u6210\u9577\u3057\u3088\u3046";
       const gradeColor = h.grade === "SSR" ? "#ff4d6d" : h.grade === "SS" ? "#f59e0b" : h.grade === "S" ? "#8b5cf6" : h.grade === "A" ? "#2563eb" : "#16a34a";
       const deltas = this.lastRoll && !this.spinning ? this.lastRoll.statDeltas : null;
-      const statBar = (key, label, icon, color, maxRef) => {
+      const statBar = (key, label, color, maxRef) => {
         const val = h.stats[key];
         const pct = Math.min(100, Math.round(val / maxRef * 100));
         const d = deltas ? deltas[key] : 0;
         const dBadge = d > 0 ? `<span style="color:#d62839;font-size:11px;margin-left:3px;">+${d}</span>` : "";
         return `
         <div class="stat-row">
-          <span>${icon} ${label}</span>
+          <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${color};margin-right:4px;"></span>${label}</span>
           <div class="stat-track">
             <div class="stat-fill" style="width:${pct}%;background:${color};"></div>
           </div>
@@ -1917,53 +2297,61 @@
       };
       const abilityHtml = h.abilities.length > 0 ? h.abilities.map((id) => {
         const ab = ABILITIES[id];
-        return `<span class="ability-chip" title="${this.esc(ab.shortDesc)}">${ab.icon} ${this.esc(ab.name)}</span>`;
-      }).join("") : '<span style="font-size:12px;color:#8c6239;font-weight:700;">\u307E\u3060\u306A\u3057\uFF08\u{1F451}\u5927\u5F53\u305F\u308A\u3067\u7FD2\u5F97\uFF01\uFF09</span>';
+        return `<span class="ability-chip" title="${this.esc(ab.shortDesc)}">${this.esc(ab.name)}</span>`;
+      }).join("") : '<span style="font-size:12px;color:#8c6239;font-weight:700;">\u307E\u3060\u306A\u3057\uFF08\u5927\u5F53\u305F\u308A\u3067\u7FD2\u5F97\uFF09</span>';
+      const bs = this.batchSummary;
+      const batchHtml = bs && isDone ? `<div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:12px;padding:7px 10px;margin-top:8px;font-size:12.5px;font-weight:800;color:#5c371c;line-height:1.55;">
+             <span style="color:#d62839;">15\u6B73\u307E\u3067\u306E\u6210\u9577\u307E\u3068\u3081\uFF08${bs.years}\u5E74\u5206\uFF09</span><br/>
+             \u4F53\u529B +${bs.statGains.hp} / \u653B\u6483 +${bs.statGains.atk} / \u7D20\u65E9\u3055 +${bs.statGains.spd} / \u30B8\u30E3\u30F3\u30D7 +${bs.statGains.jmp} / \u904B +${bs.statGains.luck}<br/>
+             \u5F53\u305F\u308A ${bs.luckyCount}\u56DE \u30FB \u5927\u5F53\u305F\u308A ${bs.jackpotCount}\u56DE${bs.abilitiesGained.length > 0 ? ` \u30FB \u899A\u9192\uFF1A ${bs.abilitiesGained.map((id) => this.esc(ABILITIES[id].name)).join("\u3001")}` : ""}
+           </div>` : "";
       const controlsHtml = isDone ? `
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <button id="btn-go-action" class="btn-game btn-green" style="grid-column:1 / -1;font-size:18px;padding:12px;">
-            \u2694\uFE0F \u30A2\u30AF\u30B7\u30E7\u30F3\u3078\u51FA\u6483\uFF01
+          <button id="btn-go-action" class="btn-game btn-green" style="grid-column:1 / -1;font-size:17px;padding:10px;">
+            \u30A2\u30AF\u30B7\u30E7\u30F3\u3078\u51FA\u6483
           </button>
-          <button id="btn-save-hero" class="btn-game btn-gold" style="font-size:14px;">
-            \u{1F4BE} \u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6
+          <button id="btn-save-hero" class="btn-game btn-gold" style="font-size:13.5px;">
+            \u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6
           </button>
-          <button id="btn-rebirth" class="btn-game btn-purple" style="font-size:14px;">
-            \u{1F504} \u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09
+          <button id="btn-rebirth" class="btn-game btn-purple" style="font-size:13.5px;">
+            \u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09
           </button>
-        </div>` : `
+        </div>
+        ${batchHtml}` : `
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <button id="btn-spin" class="btn-game btn-primary" style="grid-column:1 / -1;font-size:18px;padding:12px;" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
-            \u{1F3B0} \u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3059\uFF01\uFF08\u6B21: ${h.age + 1}\u6B73\uFF09
+          <button id="btn-spin" class="btn-game btn-primary" style="grid-column:1 / -1;font-size:17px;padding:10px;" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
+            \u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3059\uFF08\u6B21: ${h.age + 1}\u6B73\uFF09
           </button>
           <button id="btn-autospin" class="btn-game btn-gold btn-sm" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
-            \u26A1 \u9AD8\u901F\u80B2\u6210
+            \u9AD8\u901F\u80B2\u6210
           </button>
           <button id="btn-skip15" class="btn-game btn-blue btn-sm" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
-            \u23E9 \u4E00\u6C17\u306B15\u6B73
+            \u4E00\u6C17\u306B15\u6B73
           </button>
           <button id="btn-rebirth" class="btn-game btn-purple btn-sm" style="grid-column:1 / -1;" ${this.spinning ? "disabled" : ""}>
-            \u{1F504} \u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09
+            \u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09
           </button>
         </div>`;
       return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="story-badge" style="font-size:15px;">\u{1F382} ${h.age}\u6B73 / 15\u6B73\uFF08${stageName}\uFF09</span>
-          <span class="story-badge" style="font-size:13px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u{1F504} \u8EE2\u751F ${h.rebirths}\u56DE</span>
+          <span class="story-badge" style="font-size:14px;">${h.age}\u6B73 / 15\u6B73\uFF08${stageName}\uFF09</span>
+          <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u8EE2\u751F ${h.rebirths}\u56DE</span>
+          <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u96E3\u6613\u5EA6 \u8A2D\u5B9A${this.difficulty}</span>
         </div>
         <div style="display:flex;gap:8px;">
-          <button id="btn-open-saves" class="btn-game btn-blue btn-sm">\u{1F4DA} \u4FDD\u5B58\u6E08\u307F(${this.savedHeroes.length})</button>
-          <button id="btn-mute" class="btn-game btn-slate btn-sm">${this.muted ? "\u{1F507}" : "\u{1F50A}"}</button>
-          <button id="btn-title" class="btn-game btn-slate btn-sm">\u{1F3E0}</button>
+          <button id="btn-open-saves" class="btn-game btn-blue btn-sm">\u4FDD\u5B58\u6E08\u307F(${this.savedHeroes.length})</button>
+          <button id="btn-mute" class="btn-game btn-slate btn-sm">${this.muted ? "\u97F3\u30AA\u30D5" : "\u97F3\u30AA\u30F3"}</button>
+          <button id="btn-title" class="btn-game btn-slate btn-sm">\u30BF\u30A4\u30C8\u30EB</button>
         </div>
       </div>
 
-      <div style="display:flex;align-items:center;justify-content:flex-end;flex:1;padding:6px 0;">
-        <div class="raising-grid" style="display:grid;grid-template-columns:minmax(265px,360px) minmax(255px,330px);gap:12px;width:min(710px,100%);align-items:start;">
+      <div style="display:flex;align-items:center;justify-content:flex-end;flex:1;padding:4px 0;">
+        <div class="raising-grid" style="display:grid;grid-template-columns:minmax(265px,360px) minmax(255px,330px);gap:10px;width:min(710px,100%);align-items:start;">
           <!-- Slot Machine -->
           <div class="slot-cabinet">
-            <div style="text-align:center;color:#fff8e7;font-weight:900;font-size:16px;text-shadow:0 2px 0 #4b2b14;margin-bottom:8px;">
-              \u{1F3B0} \u904B\u547D\u306E\u6210\u9577\u30B9\u30ED\u30C3\u30C8 \u{1F3B0}
+            <div style="text-align:center;color:#fff8e7;font-weight:900;font-size:15px;text-shadow:0 2px 0 #4b2b14;margin-bottom:6px;">
+              \u904B\u547D\u306E\u6210\u9577\u30B9\u30ED\u30C3\u30C8
             </div>
             <div class="slot-reels-row">
               ${this.reelDisplay.map(
@@ -1974,34 +2362,34 @@
                   </div>`
       ).join("")}
             </div>
-            <div style="${bannerClass}border:3px solid #4b2b14;border-radius:12px;padding:7px 10px;margin:10px 0;font-size:13px;font-weight:800;text-align:center;min-height:42px;display:flex;align-items:center;justify-content:center;">
+            <div style="${bannerClass}border:3px solid #4b2b14;border-radius:12px;padding:6px 10px;margin:8px 0;font-size:12.5px;font-weight:800;text-align:center;min-height:34px;display:flex;align-items:center;justify-content:center;">
               ${this.esc(bannerText)}
             </div>
             ${controlsHtml}
           </div>
 
           <!-- Hero Status Card -->
-          <div class="story-panel" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;">
+          <div class="story-panel" style="padding:10px 12px;display:flex;flex-direction:column;gap:7px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <div>
                 <div style="font-size:11px;font-weight:800;color:#8c6239;">\u80B2\u6210\u4E2D\u306E\u82F1\u96C4</div>
-                <div style="font-size:17px;font-weight:900;color:#4b2b14;">${this.esc(h.name)}</div>
+                <div style="font-size:16px;font-weight:900;color:#4b2b14;">${this.esc(h.name)}</div>
               </div>
-              <div style="background:${gradeColor};color:#fff;border:3px solid #4b2b14;border-radius:12px;padding:3px 10px;font-weight:900;font-size:16px;box-shadow:0 3px 0 #4b2b14;">
+              <div style="background:${gradeColor};color:#fff;border:3px solid #4b2b14;border-radius:12px;padding:3px 10px;font-weight:900;font-size:15px;box-shadow:0 3px 0 #4b2b14;">
                 \u30E9\u30F3\u30AF ${h.grade}
               </div>
             </div>
 
-            <div style="display:flex;flex-direction:column;gap:6px;">
-              ${statBar("hp", "\u4F53\u529B", "\u2764\uFE0F", "#ef4444", 180)}
-              ${statBar("atk", "\u653B\u6483", "\u2694\uFE0F", "#f97316", 65)}
-              ${statBar("spd", "\u7D20\u65E9\u3055", "\u{1F4A8}", "#3b82f6", 65)}
-              ${statBar("jmp", "\u30B8\u30E3\u30F3\u30D7", "\u{1F998}", "#22c55e", 65)}
-              ${statBar("luck", "\u904B", "\u{1F340}", "#a855f7", 65)}
+            <div style="display:flex;flex-direction:column;gap:5px;">
+              ${statBar("hp", "\u4F53\u529B", "#ef4444", 180)}
+              ${statBar("atk", "\u653B\u6483", "#f97316", 65)}
+              ${statBar("spd", "\u7D20\u65E9\u3055", "#3b82f6", 65)}
+              ${statBar("jmp", "\u30B8\u30E3\u30F3\u30D7", "#22c55e", 65)}
+              ${statBar("luck", "\u904B", "#a855f7", 65)}
             </div>
 
-            <div style="border-top:2px dashed #d6b88d;padding-top:7px;">
-              <div style="font-size:12px;font-weight:800;margin-bottom:5px;color:#5c371c;">\u2728 \u7279\u6B8A\u80FD\u529B</div>
+            <div style="border-top:2px dashed #d6b88d;padding-top:6px;">
+              <div style="font-size:12px;font-weight:800;margin-bottom:5px;color:#5c371c;">\u7279\u6B8A\u80FD\u529B</div>
               <div style="display:flex;flex-wrap:wrap;gap:5px;">
                 ${abilityHtml}
               </div>
@@ -2010,9 +2398,9 @@
         </div>
       </div>
 
-      <div style="display:flex;justify-content:flex-start;">
-        <span class="story-badge" style="font-size:12px;background:rgba(255,248,231,0.95);padding:4px 12px;">
-          \u{1F4A1} Space\u30AD\u30FC\u3067\u3082\u56DE\u8EE2OK\uFF01\u6C17\u306B\u5165\u3089\u306A\u3051\u308C\u3070\u4F55\u5EA6\u3067\u3082\u30EA\u30BB\u30DE\u30E9\u3067\u304D\u307E\u3059
+      <div class="raising-hint" style="display:flex;justify-content:flex-start;">
+        <span class="story-badge" style="font-size:11.5px;background:rgba(255,248,231,0.95);padding:3px 10px;">
+          Space\u30AD\u30FC\u3067\u3082\u56DE\u8EE2\u3067\u304D\u307E\u3059\u3002\u6C17\u306B\u5165\u3089\u306A\u3051\u308C\u3070\u4F55\u5EA6\u3067\u3082\u30EA\u30BB\u30DE\u30E9\u3067\u304D\u307E\u3059
         </span>
       </div>
     `;
@@ -2027,15 +2415,15 @@
       const pauseOverlay = this.paused ? `
         <div class="modal-backdrop">
           <div class="story-panel modal-card" style="max-width:380px;text-align:center;">
-            <h2 style="margin:0;font-size:24px;">\u23F8\uFE0F \u4E00\u6642\u505C\u6B62</h2>
+            <h2 style="margin:0;font-size:24px;">\u4E00\u6642\u505C\u6B62</h2>
             <div style="font-size:13px;font-weight:700;color:#5c371c;line-height:1.5;">
               \u30A2\u30AF\u30B7\u30E7\u30F3\u306F\u30AA\u30FC\u30C8\u9032\u884C\u4E2D\u3067\u3059\u3002<br/>
               \u500D\u901F: 1 / 2 / 3 \u30AD\u30FC\u3000\u30DD\u30FC\u30BA\u89E3\u9664: Esc
             </div>
-            <button id="btn-resume" class="btn-game btn-green interactive">\u25B6 \u3064\u3065\u3051\u308B</button>
-            <button id="btn-retry-action" class="btn-game btn-gold interactive">\u{1F501} \u30B9\u30C6\u30FC\u30B8\u3092\u6700\u521D\u304B\u3089</button>
-            <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">\u{1F504} 1\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059</button>
-            <button id="btn-title" class="btn-game btn-slate interactive">\u{1F3E0} \u30BF\u30A4\u30C8\u30EB\u3078</button>
+            <button id="btn-resume" class="btn-game btn-green interactive">\u3064\u3065\u3051\u308B</button>
+            <button id="btn-retry-action" class="btn-game btn-gold interactive">\u30B9\u30C6\u30FC\u30B8\u3092\u6700\u521D\u304B\u3089</button>
+            <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">1\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059</button>
+            <button id="btn-title" class="btn-game btn-slate interactive">\u30BF\u30A4\u30C8\u30EB\u3078</button>
           </div>
         </div>` : "";
       const speedBtn = (m, label) => `
@@ -2045,40 +2433,40 @@
         <!-- Top Left: Hero HP & Stats -->
         <div class="story-panel" style="padding:8px 12px;min-width:210px;max-width:280px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:900;">
-            <span>\u2694\uFE0F ${this.esc(h.name)}</span>
+            <span>${this.esc(h.name)}</span>
             <span style="color:#d62839;">${h.grade}</span>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:#5c371c;">
-            <span>\u{1F5FA}\uFE0F \u30B9\u30C6\u30FC\u30B8 ${st.stage} / 10</span>
-            <span>\u{1F382} ${h.age}\u6B73</span>
-            <span>\u{1F916} \u30AA\u30FC\u30C8</span>
+            <span>\u30B9\u30C6\u30FC\u30B8 ${st.stage} / 10</span>
+            <span>${h.age}\u6B73</span>
+            <span>\u30AA\u30FC\u30C8\u9032\u884C</span>
           </div>
           <div class="stat-track" style="height:15px;margin:5px 0 4px;">
-            <div class="stat-fill" style="width:${hpPct}%;background:linear-gradient(90deg,#ef4444,#22c55e);"></div>
+            <div id="hud-hp-fill" class="stat-fill" style="width:${hpPct}%;background:linear-gradient(90deg,#ef4444,#22c55e);"></div>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;">
-            <span>\u2764\uFE0F ${st.hp} / ${st.maxHp}</span>
+            <span id="hud-hp-text">HP ${st.hp} / ${st.maxHp}</span>
             <span>${abilityIcons}</span>
           </div>
         </div>
 
         <!-- Top Center: Stage Goal Progress -->
         <div class="story-panel" style="padding:6px 12px;min-width:160px;text-align:center;">
-          <div style="font-size:12px;font-weight:800;">\u{1F6A9} \u30B4\u30FC\u30EB\u307E\u3067 ${progPct}%</div>
+          <div id="hud-prog-text" style="font-size:12px;font-weight:800;">\u30B4\u30FC\u30EB\u307E\u3067 ${progPct}%</div>
           <div class="stat-track" style="height:10px;margin-top:4px;width:150px;">
-            <div class="stat-fill" style="width:${progPct}%;background:linear-gradient(90deg,#38bdf8,#facc15);"></div>
+            <div id="hud-prog-fill" class="stat-fill" style="width:${progPct}%;background:linear-gradient(90deg,#38bdf8,#facc15);"></div>
           </div>
         </div>
 
         <!-- Top Right: Coins, Score, Controls -->
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <span class="story-badge" style="font-size:14px;">\u{1FA99} ${st.coins}</span>
-          <span class="story-badge" style="font-size:14px;">\u2B50 ${st.score}</span>
+          <span id="hud-coins" class="story-badge" style="font-size:14px;">\u30B3\u30A4\u30F3 ${st.coins}</span>
+          <span id="hud-score" class="story-badge" style="font-size:14px;">\u30B9\u30B3\u30A2 ${st.score}</span>
           ${speedBtn(1, "\xD71")}
           ${speedBtn(2, "\xD72")}
           ${speedBtn(3, "\xD73")}
-          <button id="btn-mute" class="btn-game btn-slate btn-sm interactive">${this.muted ? "\u{1F507}" : "\u{1F50A}"}</button>
-          <button id="btn-pause" class="btn-game btn-gold btn-sm interactive">\u23F8\uFE0F</button>
+          <button id="btn-mute" class="btn-game btn-slate btn-sm interactive">${this.muted ? "\u97F3\u30AA\u30D5" : "\u97F3\u30AA\u30F3"}</button>
+          <button id="btn-pause" class="btn-game btn-gold btn-sm interactive">\u4E00\u6642\u505C\u6B62</button>
         </div>
       </div>
       <div></div>
@@ -2094,35 +2482,35 @@
       <div class="modal-backdrop">
         <div class="story-panel modal-card" style="max-width:440px;text-align:center;">
           <div class="story-badge" style="align-self:center;font-size:14px;">
-            ${isClear ? "\u{1F389} \u30B9\u30C6\u30FC\u30B8\u30AF\u30EA\u30A2\uFF01" : "\u{1F4AB} \u529B\u5C3D\u304D\u3066\u3057\u307E\u3063\u305F\u2026"}
+            ${isClear ? "\u30B9\u30C6\u30FC\u30B8\u30AF\u30EA\u30A2" : "\u529B\u5C3D\u304D\u3066\u3057\u307E\u3063\u305F\u2026"}
           </div>
           <h2 style="margin:2px 0;font-size:28px;color:${isClear ? "#1ea653" : "#d62839"};">
-            ${isClear ? "\u304A\u3081\u3067\u3068\u3046\uFF01\u82F1\u96C4\u306E\u52DD\u5229\uFF01" : "\u30C9\u30F3\u30DE\u30A4\uFF01\u307E\u305F\u6311\u6226\u3057\u3088\u3046\uFF01"}
+            ${isClear ? "\u304A\u3081\u3067\u3068\u3046\u3002\u82F1\u96C4\u306E\u52DD\u5229" : "\u30C9\u30F3\u30DE\u30A4\u3002\u307E\u305F\u6311\u6226\u3057\u3088\u3046"}
           </h2>
           <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-weight:800;font-size:14px;">
-            <div>\u2B50 \u30B9\u30B3\u30A2: ${st.score}</div>
-            <div>\u{1FA99} \u30B3\u30A4\u30F3: ${st.coins}</div>
-            <div>\u{1F47E} \u6483\u7834\u6570: ${st.defeated}\u4F53</div>
-            <div>\u23F1\uFE0F \u30BF\u30A4\u30E0: ${st.timeSec.toFixed(1)}\u79D2</div>
-            <div>\u{1F5FA}\uFE0F \u30B9\u30C6\u30FC\u30B8: ${st.stage} / 10</div>
-            <div>\u{1F382} \u5E74\u9F62: ${h.age}\u6B73</div>
+            <div>\u30B9\u30B3\u30A2: ${st.score}</div>
+            <div>\u30B3\u30A4\u30F3: ${st.coins}</div>
+            <div>\u6483\u7834\u6570: ${st.defeated}\u4F53</div>
+            <div>\u30BF\u30A4\u30E0: ${st.timeSec.toFixed(1)}\u79D2</div>
+            <div>\u30B9\u30C6\u30FC\u30B8: ${st.stage} / 10</div>
+            <div>\u5E74\u9F62: ${h.age}\u6B73</div>
           </div>
-          ${isClear && this.legendClear ? `<p style="font-weight:900;margin:8px 0 0;color:#b45309;font-size:17px;">\u{1F3C6} \u4F1D\u8AAC\u9054\u6210\uFF01100\u6B73\u306E\u9650\u754C\u3092\u99C6\u3051\u629C\u3051\u307E\u3057\u305F\uFF01</p>` : ""}
+          ${isClear && this.legendClear ? `<p style="font-weight:900;margin:8px 0 0;color:#b45309;font-size:17px;">\u4F1D\u8AAC\u9054\u6210\u3002100\u6B73\u306E\u9650\u754C\u3092\u99C6\u3051\u629C\u3051\u307E\u3057\u305F</p>` : ""}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
             ${isClear && !this.legendClear ? `<button id="btn-next-stage" class="btn-game btn-green interactive" style="grid-column:1 / -1;">
-                  \u27A1\uFE0F \u6B21\u306E\u30B9\u30C6\u30FC\u30B8\u3078\uFF08${this.nextAge}\u6B73\uFF09
+                  \u6B21\u306E\u30B9\u30C6\u30FC\u30B8\u3078\uFF08${this.nextAge}\u6B73\uFF09
                 </button>` : ""}
             <button id="btn-retry-action" class="btn-game btn-green interactive" style="grid-column:1 / -1;">
-              \u{1F501} \u3053\u306E\u82F1\u96C4\u3067\u3082\u3046\u4E00\u5EA6\u904A\u3076
+              \u3053\u306E\u82F1\u96C4\u3067\u3082\u3046\u4E00\u5EA6\u904A\u3076
             </button>
             <button id="btn-save-hero" class="btn-game btn-gold interactive">
-              \u{1F4BE} \u82F1\u96C4\u3092\u30BB\u30FC\u30D6
+              \u82F1\u96C4\u3092\u30BB\u30FC\u30D6
             </button>
             <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">
-              \u{1F504} 1\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059
+              1\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059
             </button>
             <button id="btn-title" class="btn-game btn-slate interactive" style="grid-column:1 / -1;">
-              \u{1F3E0} \u30BF\u30A4\u30C8\u30EB\u3078\u3082\u3069\u308B
+              \u30BF\u30A4\u30C8\u30EB\u3078\u3082\u3069\u308B
             </button>
           </div>
         </div>
@@ -2141,15 +2529,15 @@
                     <span>${this.esc(sh.name)}</span>
                   </div>
                   <div style="font-size:12px;font-weight:700;color:#5c371c;margin-top:4px;">
-                    \u2764\uFE0F${sh.stats.hp} \u2694\uFE0F${sh.stats.atk} \u{1F4A8}${sh.stats.spd} \u{1F998}${sh.stats.jmp} \u{1F340}${sh.stats.luck}
+                    \u4F53${sh.stats.hp} \u653B${sh.stats.atk} \u901F${sh.stats.spd} \u8DF3${sh.stats.jmp} \u904B${sh.stats.luck}
                   </div>
                   <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">
-                    ${sh.abilities.map((id) => `<span class="ability-chip" style="font-size:11px;padding:2px 7px;">${ABILITIES[id].icon}${ABILITIES[id].name}</span>`).join("")}
+                    ${sh.abilities.map((id) => `<span class="ability-chip" style="font-size:11px;padding:2px 7px;">${ABILITIES[id].name}</span>`).join("")}
                   </div>
                 </div>
                 <div style="display:flex;gap:6px;">
-                  <button class="btn-game btn-green btn-sm btn-launch-saved" data-hero-id="${this.esc(sh.id)}">\u2694\uFE0F \u51FA\u6483</button>
-                  <button class="btn-game btn-slate btn-sm btn-del-saved" data-hero-id="${this.esc(sh.id)}">\u{1F5D1}\uFE0F</button>
+                  <button class="btn-game btn-green btn-sm btn-launch-saved" data-hero-id="${this.esc(sh.id)}">\u51FA\u6483</button>
+                  <button class="btn-game btn-slate btn-sm btn-del-saved" data-hero-id="${this.esc(sh.id)}">\u524A\u9664</button>
                 </div>
               </div>`
       ).join("");
@@ -2157,8 +2545,8 @@
       <div class="modal-backdrop">
         <div class="story-panel modal-card">
           <div style="display:flex;align-items:center;justify-content:space-between;">
-            <h2 style="margin:0;font-size:20px;">\u{1F4DA} \u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u305F\u3061</h2>
-            <button id="btn-close-modal" class="btn-game btn-slate btn-sm interactive">\u2715 \u9589\u3058\u308B</button>
+            <h2 style="margin:0;font-size:20px;">\u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u305F\u3061</h2>
+            <button id="btn-close-modal" class="btn-game btn-slate btn-sm interactive">\u9589\u3058\u308B</button>
           </div>
           <div class="modal-scroll">${listHtml}</div>
         </div>
@@ -2169,17 +2557,42 @@
       return `
       <div class="modal-backdrop">
         <div class="story-panel modal-card" style="max-width:400px;">
-          <h2 style="margin:0;font-size:20px;">\u{1F4BE} \u82F1\u96C4\u3092\u30BB\u30FC\u30D6</h2>
+          <h2 style="margin:0;font-size:20px;">\u82F1\u96C4\u3092\u30BB\u30FC\u30D6</h2>
           <p style="margin:0;font-size:13px;font-weight:700;color:#5c371c;">
-            \u82F1\u96C4\u306E\u540D\u524D\u3092\u6C7A\u3081\u3066\u4FDD\u5B58\u3059\u308B\u3068\u3001\u6B21\u56DE\u3059\u3050\u30A2\u30AF\u30B7\u30E7\u30F3\u30D1\u30FC\u30C8\u304B\u3089\u904A\u3079\u307E\u3059\uFF01
+            \u82F1\u96C4\u306E\u540D\u524D\u3092\u6C7A\u3081\u3066\u4FDD\u5B58\u3059\u308B\u3068\u3001\u6B21\u56DE\u3059\u3050\u30A2\u30AF\u30B7\u30E7\u30F3\u30D1\u30FC\u30C8\u304B\u3089\u904A\u3079\u307E\u3059\u3002
           </p>
           <div style="display:flex;gap:8px;">
             <input id="input-hero-name" class="hero-name-input" type="text" maxlength="16" value="${this.esc(this.draftName)}" />
-            <button id="btn-rand-name" class="btn-game btn-blue btn-sm interactive">\u{1F3B2}</button>
+            <button id="btn-rand-name" class="btn-game btn-blue btn-sm interactive">\u30E9\u30F3\u30C0\u30E0</button>
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end;">
             <button id="btn-close-modal" class="btn-game btn-slate btn-sm interactive">\u30AD\u30E3\u30F3\u30BB\u30EB</button>
-            <button id="btn-confirm-save" class="btn-game btn-gold btn-sm interactive">\u{1F4BE} \u4FDD\u5B58\u3059\u308B</button>
+            <button id="btn-confirm-save" class="btn-game btn-gold btn-sm interactive">\u4FDD\u5B58\u3059\u308B</button>
+          </div>
+        </div>
+      </div>
+    `;
+    }
+    renderCreditsModal() {
+      const row = (label, body) => `
+      <div>
+        <div style="font-size:12px;font-weight:900;color:#8c6239;">${label}</div>
+        <div style="font-size:13.5px;font-weight:700;color:#5c371c;line-height:1.55;">${body}</div>
+      </div>`;
+      return `
+      <div class="modal-backdrop">
+        <div class="story-panel modal-card" style="max-width:460px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <h2 style="margin:0;font-size:20px;">\u30AF\u30EC\u30B8\u30C3\u30C8</h2>
+            <button id="btn-close-modal" class="btn-game btn-slate btn-sm interactive">\u9589\u3058\u308B</button>
+          </div>
+          <div class="modal-scroll">
+            ${row("\u97F3\u697D", "\u9B54\u738B\u9B42\uFF08https://maou.audio/\uFF09<br/>\u80B2\u6210BGM\u300C\u65B0\u305F\u306A\u5927\u5730\u300D\uFF08\u30D5\u30A1\u30F3\u30BF\u30B8\u30FC13\uFF09<br/>\u30A2\u30AF\u30B7\u30E7\u30F3BGM\u300C\u99C6\u3051\u629C\u3051\u308B\u6226\u5834\u306E\u5D50\u300D\uFF08\u30D5\u30A1\u30F3\u30BF\u30B8\u30FC15\uFF09")}
+            ${row("\u52B9\u679C\u97F3", "\u30B2\u30FC\u30E0\u5185\u8535\u30B5\u30A6\u30F3\u30C9")}
+            ${row("\u82F1\u96C4\u30A4\u30E9\u30B9\u30C8", "AI\u751F\u6210\u30A4\u30E9\u30B9\u30C8\u3092\u3082\u3068\u306B\u4F5C\u6210")}
+            ${row("\u30D5\u30A9\u30F3\u30C8", "Lilita One / Varela Round\uFF08SIL Open Font License 1.1\uFF09")}
+            ${row("\u30B2\u30FC\u30E0\u30A8\u30F3\u30B8\u30F3", "Phaser 4\uFF08MIT License\uFF09")}
+            ${row("\u5236\u4F5C", "\u904B\u547D\u30B9\u30ED\u30C3\u30C8\u82F1\u96C4\u4F1D \u30ED\u30FC\u30AB\u30EB\u7248")}
           </div>
         </div>
       </div>
@@ -2191,6 +2604,13 @@
         if (el) el.addEventListener("click", fn);
       };
       on("btn-start-raising", () => this.cb.onStartRaising());
+      on("btn-credits", () => this.cb.onOpenCredits());
+      this.root.querySelectorAll(".btn-difficulty").forEach((el) => {
+        el.addEventListener("click", () => {
+          const level = Number(el.dataset.difficulty ?? 3);
+          this.cb.onDifficultyChange(level);
+        });
+      });
       on("btn-open-saves", () => this.cb.onOpenSaves());
       on("btn-close-modal", () => this.cb.onCloseModal());
       on("btn-spin", () => this.cb.onSpinOnce());
@@ -2265,6 +2685,8 @@
       this.currentStage = 1;
       this.clearsThisRun = 0;
       this.speed = 1;
+      this.difficulty = 3;
+      this.batchSummary = null;
       this.nextHero = null;
       this.nextStage = 1;
       this.nextAge = 15;
@@ -2317,6 +2739,15 @@
         onRetryAction: () => this.launchAction(this.currentHero, this.currentStage),
         onNextStage: () => this.launchNextStage(),
         onSpeedChange: (m) => this.setSpeed(m),
+        onDifficultyChange: (level) => {
+          this.difficulty = Math.min(6, Math.max(1, Math.floor(level)));
+          void saveDifficulty(this.difficulty);
+          this.ui.setState({ difficulty: this.difficulty });
+        },
+        onOpenCredits: () => {
+          audio.playSfx("click");
+          this.ui.setState({ modal: "credits" });
+        },
         onReturnTitle: () => this.returnToTitle(),
         onToggleMute: () => {
           audio.unlock();
@@ -2353,6 +2784,7 @@
         },
         scene: [BootScene, RaisingScene, ActionScene]
       });
+      installScaleRecovery(this.phaserGame);
       const unlockOnce = () => audio.unlock();
       window.addEventListener("pointerdown", unlockOnce, { passive: true });
       window.addEventListener("keydown", (e) => {
@@ -2379,19 +2811,22 @@
       void this.hydratePersistentState();
     }
     async hydratePersistentState() {
-      const [heroes, recs, frontier] = await Promise.all([
+      const [heroes, recs, frontier, difficulty] = await Promise.all([
         loadSavedHeroes(),
         loadRecords(),
-        loadFrontierStage()
+        loadFrontierStage(),
+        loadDifficulty()
       ]);
       this.savedHeroes = heroes;
       this.records = recs;
       this.rebirths = recs.totalRebirths;
       this.frontierStage = Math.min(frontier, MAX_STAGE);
+      this.difficulty = difficulty;
       this.ui.setState({
         savedHeroes: this.savedHeroes,
         records: this.records,
-        frontierStage: this.frontierStage
+        frontierStage: this.frontierStage,
+        difficulty: this.difficulty
       });
     }
     // The stage a fresh launch starts at: the frontier (highest uncleared
@@ -2445,7 +2880,7 @@
       }
     }
     finishSingleSpin() {
-      const { hero, result } = rollOneYear(this.currentHero);
+      const { hero, result } = rollOneYear(this.currentHero, this.difficulty);
       this.currentHero = hero;
       this.spinning = false;
       this.spinRemainingSec = 0;
@@ -2468,7 +2903,7 @@
         this.ui.setState({ autoSpinning: false });
         return;
       }
-      const { hero, result } = rollOneYear(this.currentHero);
+      const { hero, result } = rollOneYear(this.currentHero, this.difficulty);
       this.currentHero = hero;
       if (result.tier === "jackpot") audio.playSfx("jackpot", 0.6);
       else if (result.tier === "lucky") audio.playSfx("roll_lucky", 0.45);
@@ -2504,6 +2939,7 @@
       this.screen = "raising";
       this.paused = false;
       this.clearsThisRun = 0;
+      this.batchSummary = null;
       if (this.phaserGame.scene.isActive("ActionScene")) {
         this.phaserGame.scene.stop("ActionScene");
       }
@@ -2518,7 +2954,9 @@
         lastRoll: null,
         spinning: false,
         autoSpinning: false,
-        modal: "none"
+        modal: "none",
+        batchSummary: null,
+        difficulty: this.difficulty
       });
     }
     spinOnce() {
@@ -2541,21 +2979,26 @@
     skipToAge15() {
       if (this.spinning || this.autoSpinning || this.currentHero.age >= 15) return;
       audio.unlock();
+      const before = this.currentHero;
+      const results = [];
       let lastResult = null;
       while (this.currentHero.age < 15) {
-        const rolled = rollOneYear(this.currentHero);
+        const rolled = rollOneYear(this.currentHero, this.difficulty);
         this.currentHero = rolled.hero;
         lastResult = rolled.result;
+        results.push(rolled.result);
       }
-      audio.playSfx(this.currentHero.jackpotCount > 0 ? "jackpot" : "roll_lucky", 0.6);
+      this.batchSummary = summarizeBatch(before, this.currentHero, results);
+      audio.playSfx(this.batchSummary.jackpotCount > 0 ? "jackpot" : "roll_lucky", 0.6);
       const rs = this.getRaisingScene();
       rs?.setHeroAge(15);
-      rs?.celebrateRoll(this.currentHero.jackpotCount > 0 ? "jackpot" : "lucky");
+      rs?.celebrateRoll(this.batchSummary.jackpotCount > 0 ? "jackpot" : "lucky");
       this.ui.setState({
         hero: this.currentHero,
         lastRoll: lastResult,
         spinning: false,
-        autoSpinning: false
+        autoSpinning: false,
+        batchSummary: this.batchSummary
       });
     }
     launchAction(hero, stageIndex) {
@@ -2576,6 +3019,7 @@
         stageIndex: this.currentStage,
         autoPlay: true,
         speed: this.speed,
+        difficulty: this.difficulty,
         callbacks: {
           onHudUpdate: (st, activeHero) => {
             this.lastScore = st.score;
