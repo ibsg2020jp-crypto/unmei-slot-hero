@@ -1039,12 +1039,12 @@
     return { hp: 1 + 0.18 * s, speed: 1 + 0.02 * s };
   }
   var DIFFICULTY_SETTINGS = {
-    1: { level: 1, jackpotP: 0.16, luckyP: 0.42, deltaMul: 1.22, monsterHpMul: 0.62, monsterDmgMul: 0.8 },
-    2: { level: 2, jackpotP: 0.12, luckyP: 0.36, deltaMul: 1.13, monsterHpMul: 0.74, monsterDmgMul: 0.9 },
-    3: { level: 3, jackpotP: 0.09, luckyP: 0.3, deltaMul: 1.05, monsterHpMul: 0.86, monsterDmgMul: 1 },
-    4: { level: 4, jackpotP: 0.065, luckyP: 0.24, deltaMul: 0.98, monsterHpMul: 0.97, monsterDmgMul: 1.1 },
-    5: { level: 5, jackpotP: 0.045, luckyP: 0.18, deltaMul: 0.91, monsterHpMul: 1.08, monsterDmgMul: 1.22 },
-    6: { level: 6, jackpotP: 0.03, luckyP: 0.13, deltaMul: 0.85, monsterHpMul: 1.18, monsterDmgMul: 1.36 }
+    1: { level: 1, jackpotP: 0.03, luckyP: 0.13, deltaMul: 0.85, monsterHpMul: 0.46, monsterDmgMul: 0.66 },
+    2: { level: 2, jackpotP: 0.045, luckyP: 0.18, deltaMul: 0.91, monsterHpMul: 0.6, monsterDmgMul: 0.79 },
+    3: { level: 3, jackpotP: 0.065, luckyP: 0.24, deltaMul: 0.98, monsterHpMul: 0.78, monsterDmgMul: 0.95 },
+    4: { level: 4, jackpotP: 0.09, luckyP: 0.3, deltaMul: 1.05, monsterHpMul: 1.01, monsterDmgMul: 1.14 },
+    5: { level: 5, jackpotP: 0.12, luckyP: 0.36, deltaMul: 1.13, monsterHpMul: 1.32, monsterDmgMul: 1.37 },
+    6: { level: 6, jackpotP: 0.16, luckyP: 0.42, deltaMul: 1.22, monsterHpMul: 1.8, monsterDmgMul: 1.72 }
   };
   var DEFAULT_DIFFICULTY = 3;
   function rollRandomDifficulty(rng = Math.random) {
