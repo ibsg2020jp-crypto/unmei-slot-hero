@@ -279,7 +279,6 @@
   // src/platform.ts
   var SAVE_KEY = "saved_heroes_v1";
   var RECORD_KEY = "hero_records_v1";
-  var MAX_SAVED_HEROES = 8;
   var memoryFallback = /* @__PURE__ */ new Map();
   async function storageGet(key, defaultValue) {
     const pf = window.pillowfort?.storage;
@@ -315,56 +314,6 @@
     } catch {
     }
     memoryFallback.set(key, value);
-  }
-  function sanitizeHero(raw) {
-    if (!raw || typeof raw !== "object") return null;
-    const r = raw;
-    if (!r.id || !r.stats) return null;
-    const st = r.stats;
-    const num = (v, fb) => typeof v === "number" && Number.isFinite(v) ? Math.max(1, Math.round(v)) : fb;
-    const clean = {
-      id: String(r.id),
-      name: typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 18) : "\u540D\u3082\u306A\u304D\u82F1\u96C4",
-      age: typeof r.age === "number" && Number.isFinite(r.age) ? Math.min(100, Math.max(12, Math.round(r.age))) : 20,
-      stats: {
-        hp: num(st.hp, 60),
-        atk: num(st.atk, 20),
-        def: num(st.def, 15),
-        spd: num(st.spd, 20),
-        jmp: num(st.jmp, 20),
-        luck: num(st.luck, 15)
-      },
-      abilities: Array.isArray(r.abilities) ? r.abilities.slice(0, 30) : [],
-      grade: typeof r.grade === "string" ? r.grade : "B",
-      rebirths: typeof r.rebirths === "number" && Number.isFinite(r.rebirths) ? r.rebirths : 0,
-      luckyCount: typeof r.luckyCount === "number" && Number.isFinite(r.luckyCount) ? r.luckyCount : 0,
-      jackpotCount: typeof r.jackpotCount === "number" && Number.isFinite(r.jackpotCount) ? r.jackpotCount : 0,
-      createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now()
-    };
-    if (typeof r.bossesBeaten === "number" && Number.isFinite(r.bossesBeaten)) {
-      clean.bossesBeaten = Math.min(9, Math.max(0, Math.floor(r.bossesBeaten)));
-    }
-    return clean;
-  }
-  async function loadSavedHeroes() {
-    const list = await storageGet(SAVE_KEY, []);
-    if (!Array.isArray(list)) return [];
-    return list.map(sanitizeHero).filter((h) => h !== null);
-  }
-  async function saveHeroProfile(hero) {
-    const existing = await loadSavedHeroes();
-    const clean = sanitizeHero(hero);
-    if (!clean) return existing;
-    const filtered = existing.filter((h) => h.id !== clean.id);
-    const next = [clean, ...filtered].slice(0, MAX_SAVED_HEROES);
-    await storageSet(SAVE_KEY, next);
-    return next;
-  }
-  async function deleteSavedHero(id) {
-    const existing = await loadSavedHeroes();
-    const next = existing.filter((h) => h.id !== id);
-    await storageSet(SAVE_KEY, next);
-    return next;
   }
   async function loadRecords() {
     const rec = await storageGet(RECORD_KEY, {});
@@ -407,6 +356,45 @@
   }
   async function saveDisplaySettings(s) {
     await storageSet(DISPLAY_KEY, { cutinOn: !!s.cutinOn });
+  }
+  var SHOP_KEY = "shop_v1";
+  async function loadShopData() {
+    const v = await storageGet(SHOP_KEY, {});
+    const nonNeg = (n) => typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+    return {
+      coins: nonNeg(v?.coins),
+      herbs: nonNeg(v?.herbs),
+      powerPotions: nonNeg(v?.powerPotions),
+      tutorialSeen: v?.tutorialSeen === true
+    };
+  }
+  async function saveShopData(s) {
+    await storageSet(SHOP_KEY, {
+      coins: Math.max(0, Math.floor(s.coins)),
+      herbs: Math.max(0, Math.floor(s.herbs)),
+      powerPotions: Math.max(0, Math.floor(s.powerPotions)),
+      tutorialSeen: !!s.tutorialSeen
+    });
+  }
+  async function storageRemove(key) {
+    const pf = window.pillowfort?.storage;
+    if (pf) {
+      try {
+        if (typeof pf.remove === "function") await pf.remove(key);
+        else if (typeof pf.delete === "function") await pf.delete(key);
+      } catch {
+      }
+    }
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+    }
+    memoryFallback.delete(key);
+  }
+  async function resetAllPlayerData() {
+    for (const key of [SAVE_KEY, RECORD_KEY, FRONTIER_KEY, DIFFICULTY_KEY, AUDIO_KEY, DISPLAY_KEY, SHOP_KEY]) {
+      await storageRemove(key);
+    }
   }
   function setTouchControls(controls) {
     try {
@@ -1975,6 +1963,49 @@
       }
     };
   }
+  var GACHA_COST = 30;
+  var GACHA_SELLBACK = 10;
+  var HERB_PRICE = 10;
+  var POWER_PRICE = 15;
+  var HERB_HEAL_FRACTION = 0.35;
+  var POWER_ATK_BONUS = 6;
+  var EQUIP_POOLS = {
+    weapon: {
+      common: { names: ["\u6728\u306E\u5263", "\u77F3\u306E\u5263", "\u9285\u306E\u5263"], atk: 2, def: 0, hp: 0 },
+      rare: { names: ["\u9244\u306E\u5263", "\u5175\u58EB\u306E\u9577\u5263", "\u9A0E\u58EB\u306E\u5263"], atk: 4, def: 0, hp: 0 },
+      epic: { names: ["\u30DF\u30B9\u30EA\u30EB\u30BD\u30FC\u30C9", "\u52C7\u8005\u306E\u5263", "\u7ADC\u6BBA\u3057\u306E\u5263"], atk: 7, def: 0, hp: 0 }
+    },
+    armor: {
+      common: { names: ["\u5E03\u306E\u670D", "\u9769\u306E\u93A7", "\u6728\u306E\u76FE"], atk: 0, def: 2, hp: 10 },
+      rare: { names: ["\u9244\u306E\u93A7", "\u9A0E\u58EB\u306E\u93A7", "\u9396\u304B\u305F\u3073\u3089"], atk: 0, def: 4, hp: 20 },
+      epic: { names: ["\u30DF\u30B9\u30EA\u30EB\u30E1\u30A4\u30EB", "\u7ADC\u9C57\u306E\u93A7", "\u8056\u9A0E\u58EB\u306E\u93A7"], atk: 0, def: 7, hp: 35 }
+    }
+  };
+  function rollEquipRarity(rng = Math.random) {
+    const r = rng();
+    if (r >= 0.92) return "epic";
+    if (r >= 0.62) return "rare";
+    return "common";
+  }
+  function rollEquipment(slot, rng = Math.random) {
+    const rarity = rollEquipRarity(rng);
+    const pool = EQUIP_POOLS[slot][rarity];
+    const name = pool.names[Math.min(pool.names.length - 1, Math.floor(rng() * pool.names.length))];
+    return { slot, rarity, name, atk: pool.atk, def: pool.def, hp: pool.hp };
+  }
+  function equipPower(item) {
+    return item.atk + item.def + item.hp / 10;
+  }
+  function equipRarityLabel(rarity) {
+    return rarity === "epic" ? "\u6FC0\u30EC\u30A2" : rarity === "rare" ? "\u30EC\u30A2" : "\u901A\u5E38";
+  }
+  function equipEffectText(item) {
+    const parts = [];
+    if (item.atk) parts.push(`\u653B\u6483 +${item.atk}`);
+    if (item.def) parts.push(`\u9632\u5FA1 +${item.def}`);
+    if (item.hp) parts.push(`\u4F53\u529B +${item.hp}`);
+    return parts.join(" / ");
+  }
 
   // src/scenes/ActionScene.ts
   var ARENA_WIDTH = 1760;
@@ -2028,6 +2059,37 @@
     dashAttack: 16478597,
     charged: 16436245,
     wave: 16769126
+  };
+  var HERO_EVASION = {
+    // S1 power: honest telegraphs, huge single hits — a 3-hit burst,
+    // then well clear of the slam/swipe arcs.
+    power: { burstHits: 3, engageMaxSec: 1.7, safeDist: 300, boltReactDist: 240, barrageBand: [390, 510] },
+    // S2 aerial: she dives where the hero stood and punishes lingering
+    // — short bursts, and bolt dodges for her phase-2 barrage.
+    aerial: { burstHits: 2, engageMaxSec: 1.2, safeDist: 300, boltReactDist: 280, barrageBand: [330, 460] },
+    // S3 counter: the stance punishes ANY attack committed within
+    // 320px and its strike reaches 250 — the safe distance must clear
+    // both, and bursts stay short so he is never mid-combo in it.
+    counter: { burstHits: 2, engageMaxSec: 1.2, safeDist: 370, boltReactDist: 240, barrageBand: [390, 510] },
+    // S4 rush: fast short telegraphs, charges constantly — short
+    // bursts, out, jump the next charge, punish the recovery.
+    rush: { burstHits: 2, engageMaxSec: 1, safeDist: 290, boltReactDist: 240, barrageBand: [390, 510] },
+    // S5 zoning: her whole game is the bolt stream from a held band —
+    // the widest bolt reaction, and a barrage band close enough that
+    // his own shots still connect while he keeps moving.
+    zoning: { burstHits: 2, engageMaxSec: 1.2, safeDist: 330, boltReactDist: 330, barrageBand: [300, 430] },
+    // S6 summoner: totem bolts shell fixed positions — wide bolt
+    // reaction; his casts are punish windows, bursts can run longer.
+    summoner: { burstHits: 3, engageMaxSec: 1.5, safeDist: 310, boltReactDist: 310, barrageBand: [340, 470] },
+    // S7 berserker: phase-3 frenzy shortens every window — short
+    // bursts, generous spacing.
+    berserker: { burstHits: 2, engageMaxSec: 1.2, safeDist: 320, boltReactDist: 260, barrageBand: [390, 510] },
+    // S8 trickster: warps re-appear beside the hero and barrages —
+    // short bursts, wide bolt reaction.
+    trickster: { burstHits: 2, engageMaxSec: 1.2, safeDist: 320, boltReactDist: 300, barrageBand: [360, 490] },
+    // S9 final: everything above at once — shortest bursts, widest
+    // spacing.
+    final: { burstHits: 2, engageMaxSec: 1.2, safeDist: 340, boltReactDist: 300, barrageBand: [360, 490] }
   };
   var ActionScene = class _ActionScene extends phaser_shim_default.Scene {
     constructor() {
@@ -2083,6 +2145,28 @@
       this.airSlashUsed = false;
       this.stepBackTimer = 0;
       this.lastHurtAt = -99;
+      // Reflex layer state (see HERO_EVASION): the active evasion mode
+      // ('none' = the policy drives), the hit-and-run engagement
+      // bookkeeping, and per-mode trigger counters for getAiDebug().
+      this.evadeMode = "none";
+      this.evadeLandX = 0;
+      // slamOut: the telegraphed landing point
+      this.evadeJumped = false;
+      // chargeJump/boltDodge: the jump is spent
+      this.evadeStrafeDir = 1;
+      // barrageMove: current strafe direction
+      this.engageHits = 0;
+      // landed close hits in the current engagement
+      this.engageStartAt = -1;
+      // when the current engagement (distX < 200) began
+      this.disengaged = false;
+      // hit-and-run: out, waiting for the boss's answer
+      this.disengageStart = -99;
+      this.disengageSawPattern = false;
+      this.closeContactSec = 0;
+      // continuous time parked inside the boss during chase
+      this.evadeCounts = {};
+      this.disengageCount = 0;
       // Hero-behaviour log for the boss brain (same trailing-6s window
       // definition as the RL training env): the boss reads how the hero
       // has been fighting and answers it — see bossSituation().
@@ -2164,16 +2248,24 @@
       this.arcPool = [];
       this.streakPool = [];
       this.ghostPool = [];
-      // Cut-in banner (round 8): ONE pre-created container reused for
-      // every special move — portrait + move name sweeping in for ~0.8s.
-      // Created once per battle in create(), never per use (the same
-      // crash-avoidance rule as the pools above).
+      // Cut-in (round 8 banner; round 14 REAL cut-in): ONE pre-created
+      // container reused for every special move — never created per use
+      // (the same crash-avoidance rule as the pools above). Round 14
+      // (user): a banner sliding past is NOT a cut-in. When a special
+      // move triggers, the battle FREEZES (physics world paused, scene
+      // logic halted), a dim backdrop covers the field, the character's
+      // portrait is shown LARGE with the move's name, and only then
+      // does the battle resume. The freeze is timed in REAL seconds in
+      // update() so the speed multiplier cannot shorten it.
       this.cutinOn = true;
       this.lastCutinAt = -99;
       this.cutinBox = null;
+      this.cutinBackdrop = null;
       this.cutinPortrait = null;
       this.cutinCharText = null;
       this.cutinMoveText = null;
+      this.cutinFrozen = false;
+      this.cutinFreezeLeft = 0;
     }
     /** HUD payload: the runtime plus the LIVE battle phase, derived
      *  from the scene's own flags at emit time — never a stored label
@@ -2218,6 +2310,8 @@
       this.cutinOn = data?.cutin !== false;
       this.lastCutinAt = -99;
       this.cutinBox = null;
+      this.cutinFrozen = false;
+      this.cutinFreezeLeft = 0;
       this.trainExternalDrive = data?.train === true;
       this.trainForcedAction = null;
       this.aiStats = {
@@ -2234,6 +2328,11 @@
         samples: 0
       };
       this.battleStats = { ...sourceHero.stats };
+      if (data?.equip) {
+        this.battleStats.atk += data.equip.atk;
+        this.battleStats.def += data.equip.def;
+        this.battleStats.hp += data.equip.hp;
+      }
       this.autoPlay = data?.autoPlay ?? true;
       this.speedMultiplier = [1, 2, 3].includes(data?.speed ?? 1) ? data?.speed : 1;
       this.inExtraStep = false;
@@ -2284,6 +2383,18 @@
       this.airSlashUsed = false;
       this.stepBackTimer = 0;
       this.lastHurtAt = -99;
+      this.evadeMode = "none";
+      this.evadeLandX = 0;
+      this.evadeJumped = false;
+      this.evadeStrafeDir = 1;
+      this.engageHits = 0;
+      this.engageStartAt = -1;
+      this.disengaged = false;
+      this.disengageStart = -99;
+      this.disengageSawPattern = false;
+      this.closeContactSec = 0;
+      this.evadeCounts = {};
+      this.disengageCount = 0;
       this.behaviorLog = [];
       this.totemList = [];
       this.announcedMoves.clear();
@@ -2703,6 +2814,9 @@
       if (!boss || !sprite || !sprite.active || this.finished) return;
       dmg = Math.max(1, Math.round(dmg * this.bossIncomingFactor(move)));
       boss.hp -= dmg;
+      if (move !== "projectile" && move !== "wave" && Math.abs(sprite.x - this.player.x) <= 240) {
+        this.engageHits += 1;
+      }
       boss.hurtTimer = 0.16;
       this.lastDamageAtSec = this.runtime.timeSec;
       this.hudSyncTimer = 0.08;
@@ -2819,6 +2933,12 @@
       this.runtime.hp = Math.max(0, this.runtime.hp - finalDmg);
       this.invulnTimer = 1.05;
       this.lastHurtAt = this.runtime.timeSec;
+      if (!this.disengaged && this.bossAlive()) {
+        this.disengaged = true;
+        this.disengageStart = this.runtime.timeSec;
+        this.disengageSawPattern = false;
+        this.disengageCount += 1;
+      }
       this.lastDamageAtSec = this.runtime.timeSec;
       this.hudSyncTimer = 0.08;
       audio.playSfx("hurt", 0.6);
@@ -2855,8 +2975,16 @@
       spawnConfettiBurst(this, this.player.x, this.player.y - 60, 48, 40, 1);
       this.callbacks.onHudUpdate(this.hudState(), this.hero);
       this.time.delayedCall(650, () => {
+        const leftovers = this.coins ? this.coins.getChildren().length : 0;
+        if (leftovers > 0) {
+          this.runtime.coins += leftovers;
+          this.coins.clear(true, true);
+        }
         this.callbacks.onStageClear({ ...this.runtime }, this.hero);
       });
+    }
+    static {
+      this.CUTIN_FREEZE_SEC = 1.15;
     }
     static {
       this.FX_SPARK_CAP = 90;
@@ -3051,46 +3179,61 @@
         duration: 240
       });
     }
-    // ---- Cut-in banner for special moves (round 8) ----
+    // ---- Cut-in for special moves (round 8 banner -> round 14) ----
     // Built once per battle; showing it only re-textures the portrait,
     // swaps two text strings and replays a tween on the same container.
     buildCutin() {
-      const band = this.add.rectangle(0, 0, 100, 118, 1314828, 0.9);
-      const stripe = this.add.rectangle(0, -52, 100, 7, 16760331, 1);
-      const portrait = this.add.image(-330, 0, "hero_teen").setDisplaySize(104, 104);
-      const charText = this.add.text(-262, -34, "", {
+      const backdrop = this.add.rectangle(0, 0, 100, 100, 656914, 0.78);
+      const portrait = this.add.image(0, -56, "hero_teen");
+      const charText = this.add.text(0, 96, "", {
         fontFamily: "'VarelaRound', 'Hiragino Maru Gothic ProN', sans-serif",
-        fontSize: "17px",
+        fontSize: "19px",
         fontStyle: "bold",
         color: "#ffd166"
-      }).setOrigin(0, 0.5);
-      const moveText = this.add.text(-262, 12, "", {
+      }).setOrigin(0.5, 0.5);
+      const moveText = this.add.text(0, 148, "", {
         fontFamily: "'VarelaRound', 'Hiragino Maru Gothic ProN', sans-serif",
-        fontSize: "37px",
+        fontSize: "54px",
         fontStyle: "bold",
         color: "#ffffff",
         stroke: "#3b210d",
-        strokeThickness: 6
-      }).setOrigin(0, 0.5);
-      const box = this.add.container(0, 0, [band, stripe, portrait, charText, moveText]).setDepth(70).setVisible(false);
-      box.__band = band;
-      box.__stripe = stripe;
+        strokeThickness: 8
+      }).setOrigin(0.5, 0.5);
+      const box = this.add.container(0, 0, [backdrop, portrait, charText, moveText]).setDepth(70).setVisible(false);
       this.cutinBox = box;
+      this.cutinBackdrop = backdrop;
       this.cutinPortrait = portrait;
       this.cutinCharText = charText;
       this.cutinMoveText = moveText;
     }
     setCutinEnabled(on) {
       this.cutinOn = on;
-      if (!on && this.cutinBox) {
+      if (!on) {
+        if (this.cutinFrozen) this.endCutinFreeze();
+        if (this.cutinBox) {
+          this.tweens.killTweensOf(this.cutinBox);
+          this.cutinBox.setVisible(false);
+        }
+      }
+    }
+    /** End the cut-in freeze: hide the overlay and resume the world
+     *  (unless the player has the battle paused himself). */
+    endCutinFreeze() {
+      this.cutinFrozen = false;
+      this.cutinFreezeLeft = 0;
+      if (this.cutinBox) {
         this.tweens.killTweensOf(this.cutinBox);
         this.cutinBox.setVisible(false);
       }
+      this.physics.world.isPaused = this.paused;
     }
-    /** Special-move presentation: with cut-ins ON, the portrait banner
-     *  sweeps in for ~0.8s; OFF, the move name appears as a plain popup
-     *  instead. Rate-limited per side so banners cannot stack up; the
-     *  battle itself is never paused or delayed by the presentation. */
+    /** Special-move presentation. Cut-ins ON (round 14 spec): the
+     *  battle FREEZES — physics world paused and update() held — while
+     *  a dim backdrop, the character's LARGE portrait and the move's
+     *  name are shown for ~1.15 real seconds; then the battle resumes.
+     *  OFF: the move name appears as a plain popup, no freeze (the
+     *  round-8 behaviour the user asked to keep for OFF). Rate-limited
+     *  per side so cut-ins cannot stack up. Never fires in training. */
     showCutin(who, moveName) {
       if (this.trainExternalDrive || this.finished) return;
       const now = this.runtime.timeSec;
@@ -3112,22 +3255,22 @@
       }
       const box = this.cutinBox;
       const portrait = this.cutinPortrait;
-      if (!box || !portrait || !this.cutinCharText || !this.cutinMoveText) return;
+      const backdrop = this.cutinBackdrop;
+      if (!box || !portrait || !backdrop || !this.cutinCharText || !this.cutinMoveText) return;
       const wv = this.cameras.main.worldView;
-      const width = Math.min(wv.width * 0.94, 860);
-      const band = box.__band;
-      const stripe = box.__stripe;
-      band.setSize(width, 118);
-      stripe.setSize(width, 7);
-      stripe.setY(-52);
-      portrait.setX(-width / 2 + 66);
-      this.cutinCharText.setX(-width / 2 + 128);
-      this.cutinMoveText.setX(-width / 2 + 128);
+      backdrop.setSize(wv.width * 1.3, wv.height * 1.3);
+      const portraitSize = Math.max(150, Math.min(300, wv.width * 0.44));
+      portrait.setDisplaySize(portraitSize, portraitSize);
+      portrait.setY(-portraitSize * 0.32);
+      this.cutinCharText.setY(portraitSize * 0.28 + 26);
+      this.cutinMoveText.setY(portraitSize * 0.28 + 82);
+      this.cutinMoveText.setFontSize(Math.max(34, Math.min(62, Math.round(wv.width * 0.085))));
       if (who === "hero") {
         portrait.setTexture(`hero_teen${this.ageSuffix()}`);
         portrait.clearTint();
         portrait.setFlipX(false);
         this.cutinCharText.setText(this.hero.name);
+        this.cutinCharText.setColor("#ffd166");
       } else {
         const boss = this.boss;
         if (!boss || !this.bossSprite) return;
@@ -3135,28 +3278,22 @@
         portrait.setTint(boss.def.tint);
         portrait.setFlipX(true);
         this.cutinCharText.setText(boss.def.name);
+        this.cutinCharText.setColor("#fca5a5");
       }
-      portrait.setDisplaySize(104, 104);
       this.cutinMoveText.setText(moveName);
-      const cy = wv.y + wv.height * 0.3;
+      this.cutinFrozen = true;
+      this.cutinFreezeLeft = _ActionScene.CUTIN_FREEZE_SEC;
+      this.physics.world.isPaused = true;
+      box.setPosition(wv.centerX, wv.centerY);
       this.tweens.killTweensOf(box);
       box.setVisible(true);
       box.setAlpha(1);
-      box.setPosition(wv.centerX + width * 0.62, cy);
+      box.setScale(0.92);
       this.tweens.add({
         targets: box,
-        x: wv.centerX,
-        duration: 170,
+        scale: 1,
+        duration: 140,
         ease: "Back.easeOut"
-      });
-      this.tweens.add({
-        targets: box,
-        x: wv.centerX - width * 0.62,
-        alpha: 0,
-        delay: 640,
-        duration: 200,
-        ease: "Quad.easeIn",
-        onComplete: () => box.setVisible(false)
       });
       audio.playSfx("jackpot", 0.35);
     }
@@ -3316,6 +3453,208 @@
     overlapDistance() {
       return this.standoffDistance() - 34;
     }
+    // ================= Reflex layer (hit-and-run + evasion) =================
+    // Recomputed every frame from the boss's LIVE state — the same
+    // telegraphs the player reads (charge line, slam landing marker,
+    // stance pose, barrage stream). While a mode is active,
+    // executeEvasion drives the body instead of the policy's action.
+    // The layer stands down in two cases: manual play (the player IS
+    // the reflexes) and forced-action training (the learner must see
+    // the raw policy's consequences). Shipped-policy measurement runs
+    // unforced, so it measures WITH the layer — exactly as the real
+    // game plays.
+    reflexActive() {
+      return this.autoPlay && !this.trainForcedAction && !this.finished && this.bossAlive() && !!this.boss && !!this.bossSprite;
+    }
+    startDisengage() {
+      if (this.disengaged) return;
+      this.disengaged = true;
+      this.disengageStart = this.runtime.timeSec;
+      this.disengageSawPattern = false;
+      this.disengageCount += 1;
+    }
+    updateReflex(dt) {
+      if (!this.reflexActive()) {
+        this.evadeMode = "none";
+        return;
+      }
+      const boss = this.boss;
+      const sprite = this.bossSprite;
+      const now = this.runtime.timeSec;
+      const distX = Math.abs(sprite.x - this.player.x);
+      const ev = HERO_EVASION[bossArchetype(this.stageIndex).id];
+      const prev = this.evadeMode;
+      const pBody = this.player.body;
+      const onGround = pBody.blocked.down || pBody.touching.down;
+      const slamLandX = this.slamMarker && this.slamMarker.visible ? this.slamMarker.x : sprite.x;
+      if (this.chargePhase > 0) {
+        const abandon = boss.state === "counterStance" || boss.state === "swipeTele" && distX < 270 && boss.stateT <= this.chargePhase + 0.05 || boss.state === "jumpSlam" && Math.abs(this.player.x - slamLandX) < 160;
+        if (abandon) {
+          this.chargePhase = 0;
+          this.player.clearTint();
+        }
+      }
+      if (!this.disengaged && this.engageHits >= ev.burstHits) this.startDisengage();
+      if (!this.disengaged) {
+        if (distX < 200) {
+          if (this.engageStartAt < 0) this.engageStartAt = now;
+          else if (now - this.engageStartAt > ev.engageMaxSec) this.startDisengage();
+        } else if (distX > 260) {
+          this.engageStartAt = -1;
+        }
+      } else {
+        this.engageStartAt = -1;
+      }
+      if (boss.state === "chase" && distX < 125 && this.attackTimer <= 0) {
+        this.closeContactSec += dt;
+        if (this.closeContactSec > 0.45) this.startDisengage();
+      } else {
+        this.closeContactSec = 0;
+      }
+      if (this.disengaged) {
+        if (boss.state !== "chase") this.disengageSawPattern = true;
+        const outSec = now - this.disengageStart;
+        if (boss.state === "recover" || boss.state === "summonCast" || boss.state === "warpIn") {
+          this.disengaged = false;
+          this.engageHits = 0;
+        } else if (boss.state === "chase" && (this.disengageSawPattern && outSec > 0.55 || outSec > 1.7)) {
+          this.disengaged = false;
+          this.engageHits = 0;
+        }
+      }
+      let mode = "none";
+      if (boss.state === "counterStance") {
+        mode = distX < ev.safeDist + 35 ? "flee" : "holdOut";
+      } else if (boss.state === "swipeTele") {
+        mode = "flee";
+      } else if (boss.state === "chargeTele" || boss.state === "charge") {
+        if (boss.kind === "bat") {
+          mode = "flee";
+        } else if (distX < 580 || prev === "chargeJump") {
+          mode = "chargeJump";
+        }
+      } else if (boss.state === "jumpSlam" && !boss.slammed) {
+        this.evadeLandX = slamLandX;
+        if (Math.abs(this.player.x - slamLandX) < 260 || prev === "slamOut") mode = "slamOut";
+      } else if (boss.state === "barrage") {
+        mode = "barrageMove";
+      }
+      if (mode === "none" && this.disengaged && boss.state !== "recover") {
+        mode = distX < ev.safeDist - 10 || prev === "flee" && distX < ev.safeDist + 25 ? "flee" : "holdOut";
+      }
+      if (mode === "none") {
+        if (prev === "boltDodge" && !onGround) {
+          mode = "boltDodge";
+        } else if (onGround) {
+          for (const obj of this.bossBolts.getChildren()) {
+            const bolt = obj;
+            if (!bolt.active) continue;
+            const bBody = bolt.body;
+            if (!bBody) continue;
+            const vx = bBody.velocity.x;
+            const dxB = this.player.x - bolt.x;
+            if (Math.abs(vx) > 60 && Math.sign(vx) === Math.sign(dxB) && Math.abs(dxB) < ev.boltReactDist && Math.abs(bolt.y - (this.player.y - 55)) < 85) {
+              mode = "boltDodge";
+              break;
+            }
+          }
+        }
+      }
+      if (mode !== prev) {
+        this.evadeMode = mode;
+        this.evadeJumped = false;
+        if (mode === "barrageMove") this.evadeStrafeDir = this.player.x >= sprite.x ? 1 : -1;
+        if (mode !== "none") this.evadeCounts[mode] = (this.evadeCounts[mode] ?? 0) + 1;
+      }
+    }
+    // Drive the body for one frame under the active evasion mode.
+    executeEvasion(dt) {
+      const body = this.player.body;
+      const sprite = this.bossSprite;
+      if (!sprite || !this.boss) {
+        body.setVelocityX(body.velocity.x * 0.7);
+        return;
+      }
+      const onGround = body.blocked.down || body.touching.down;
+      const maxRun = this.maxRunSpeed();
+      const distX = Math.abs(sprite.x - this.player.x);
+      const away = this.player.x >= sprite.x ? 1 : -1;
+      const ev = HERO_EVASION[bossArchetype(this.stageIndex).id];
+      this.faceToward(sprite.x);
+      switch (this.evadeMode) {
+        case "flee": {
+          body.setVelocityX(away * maxRun);
+          break;
+        }
+        case "chargeJump": {
+          if (this.boss.state === "charge") {
+            if (onGround && !this.evadeJumped) {
+              body.setVelocityY(this.jumpVelocity());
+              this.evadeJumped = true;
+              this.jumpsUsed = 1;
+              body.setVelocityX(away * maxRun * 0.25);
+              audio.playSfx("jump", 0.35);
+            } else if (!onGround) {
+              body.setVelocityX(this.boss.chargeDir * maxRun * 0.3);
+            } else {
+              body.setVelocityX(0);
+            }
+          } else {
+            body.setVelocityX(away * maxRun * 0.45);
+          }
+          break;
+        }
+        case "slamOut": {
+          const fromLand = this.player.x >= this.evadeLandX ? 1 : -1;
+          if (onGround && Math.abs(this.player.x - this.evadeLandX) < 95 && !this.evadeJumped) {
+            body.setVelocityY(this.jumpVelocity());
+            this.evadeJumped = true;
+            this.jumpsUsed = 1;
+            body.setVelocityX(fromLand * maxRun * 0.4);
+            audio.playSfx("jump", 0.35);
+          } else {
+            body.setVelocityX(fromLand * maxRun);
+          }
+          break;
+        }
+        case "barrageMove": {
+          const [bandNear, bandFar] = ev.barrageBand;
+          if (body.blocked.left) this.evadeStrafeDir = 1;
+          if (body.blocked.right) this.evadeStrafeDir = -1;
+          if (distX < bandNear) body.setVelocityX(away * maxRun * 0.9);
+          else if (distX > bandFar) body.setVelocityX(-away * maxRun * 0.9);
+          else body.setVelocityX(this.evadeStrafeDir * maxRun * 0.55);
+          break;
+        }
+        case "boltDodge": {
+          if (onGround && !this.evadeJumped) {
+            body.setVelocityY(this.jumpVelocity());
+            this.evadeJumped = true;
+            this.jumpsUsed = 1;
+            audio.playSfx("jump", 0.3);
+          }
+          body.setVelocityX(away * maxRun * 0.4);
+          break;
+        }
+        case "holdOut": {
+          if (this.boss.state === "counterStance" && distX >= ev.safeDist + 30) {
+            body.setVelocityX(0);
+          } else if (distX < ev.safeDist - 20) {
+            body.setVelocityX(away * maxRun * 0.85);
+          } else if (distX > ev.safeDist + 120) {
+            body.setVelocityX(-away * maxRun * 0.6);
+          } else {
+            body.setVelocityX(Math.sin(this.runtime.timeSec * 1.9) * maxRun * 0.22);
+            if (this.projectileCd <= 0 && distX >= 150 && distX <= 560 && this.boss.state !== "counterStance") {
+              this.fireProjectile();
+            }
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
     // Execute the currently chosen AI action for one frame.
     executeAiAction(dt) {
       const body = this.player.body;
@@ -3364,6 +3703,10 @@
       if (this.stepBackTimer > 0 && target) {
         const away = this.player.x >= target.x ? 1 : -1;
         body.setVelocityX(away * maxRun * 0.8);
+        return;
+      }
+      if (this.evadeMode !== "none") {
+        this.executeEvasion(dt);
         return;
       }
       if (!target || !this.boss) {
@@ -4057,7 +4400,33 @@
     }
     setPaused(p) {
       this.paused = p;
-      this.physics.world.isPaused = p;
+      this.physics.world.isPaused = p || this.cutinFrozen;
+    }
+    /** Player-timed battle items (round 14, user: NOT auto-use — the
+     *  one place in the auto-battle where playing skill lives is the
+     *  timing of these taps). The controller owns the inventory
+     *  counts and only calls this when a use is allowed; the scene
+     *  applies the effect and reports whether it took. Herb: heal
+     *  HERB_HEAL_FRACTION of max HP (refused at full HP so a tap is
+     *  never wasted). Power potion: +POWER_ATK_BONUS ATK for the
+     *  rest of this battle (battleStats only). */
+    applyItem(kind) {
+      if (this.finished || this.paused || this.trainExternalDrive) return false;
+      if (kind === "herb") {
+        if (this.runtime.hp >= this.runtime.maxHp) return false;
+        const heal = Math.round(this.runtime.maxHp * HERB_HEAL_FRACTION);
+        this.runtime.hp = Math.min(this.runtime.maxHp, this.runtime.hp + heal);
+        this.spawnPopup(this.player.x, this.player.y - 140, `\u56DE\u5FA9 +${heal}`, "#4ade80", "26px");
+        this.spawnSparks(this.player.x, this.player.y - 60, 4906624, 10, 200);
+        audio.playSfx("roll_lucky", 0.5);
+      } else {
+        this.battleStats.atk += POWER_ATK_BONUS;
+        this.spawnPopup(this.player.x, this.player.y - 140, `\u653B\u6483 +${POWER_ATK_BONUS}\uFF01`, "#fb923c", "26px");
+        this.spawnSparks(this.player.x, this.player.y - 60, 16486972, 10, 200);
+        audio.playSfx("jackpot", 0.3);
+      }
+      this.callbacks.onHudUpdate(this.hudState(), this.hero);
+      return true;
     }
     // Speed control (1x/2x/3x). Speed is applied UNIFORMLY: extra fixed
     // 1/60s simulation steps per frame for physics and logic, the scene
@@ -4107,6 +4476,11 @@
     update(_time, delta) {
       if (this.paused) return;
       if (this.trainExternalDrive && !this.inStepSim) return;
+      if (this.cutinFrozen) {
+        this.cutinFreezeLeft -= Math.min(delta / 1e3, 0.05);
+        if (this.cutinFreezeLeft <= 0) this.endCutinFreeze();
+        return;
+      }
       if (this.finished) {
         if (this.defeatTimer > 0) {
           const dt2 = Math.min(delta / 1e3, 0.05);
@@ -4199,6 +4573,7 @@
         }
         this.aiTimer += dt;
         if (this.aiTimer > 2.6) this.decisionTimer = 0;
+        this.updateReflex(dt);
         this.executeAiAction(dt);
       } else {
         this.executeManual(dt);
@@ -4505,7 +4880,12 @@
         minDistX: st.minDistX,
         overlapSec: Math.round(st.overlapSec * 100) / 100,
         bossState: this.boss?.state ?? null,
-        finished: this.finished
+        finished: this.finished,
+        // Reflex layer: how often each evasion mode fired this battle
+        // and how many hit-and-run disengages were taken.
+        evadeMode: this.evadeMode,
+        evades: { ...this.evadeCounts },
+        disengages: this.disengageCount
       };
     }
     getPlayerDebug() {
@@ -4594,7 +4974,6 @@
       // snap to the final values at once and the finish celebration is
       // shortened (ability rolls keep a brief flash + headline only).
       this.spinSkipped = false;
-      this.savedHeroes = [];
       this.records = { bestScore: 0, clears: 0, totalRebirths: 0 };
       this.actionState = null;
       this.paused = false;
@@ -4604,11 +4983,21 @@
       this.generation = 1;
       this.peakStats = null;
       this.modal = "none";
+      // Round 14 shop state (mirrored from the controller): the wallet
+      // and item counts are persistent; equipment is the current hero's.
+      this.walletCoins = 0;
+      this.herbCount = 0;
+      this.powerCount = 0;
+      this.equipWeapon = null;
+      this.equipArmor = null;
+      this.lastGachaText = "";
+      // Abilities the hero learned during the battle just fought
+      // (names shown on the simple post-battle screen).
+      this.battleGained = [];
       // Round 11/12: no stage selection any more, and the frontier is
       // not displayed anywhere (round 12 removed its title/end-modal
       // labels — they read as a stage challenge). frontierStage below
       // is kept only as state plumbing for the stored record.
-      this.draftName = "";
       this.toastText = "";
       this.toastTimer = null;
       this.frontierStage = 0;
@@ -4659,8 +5048,14 @@
       if (partial.lastRoll !== void 0) this.lastRoll = partial.lastRoll;
       if (partial.spinning !== void 0) this.spinning = partial.spinning;
       if (partial.autoSpinning !== void 0) this.autoSpinning = partial.autoSpinning;
-      if (partial.savedHeroes !== void 0) this.savedHeroes = partial.savedHeroes;
       if (partial.records !== void 0) this.records = partial.records;
+      if (partial.walletCoins !== void 0) this.walletCoins = partial.walletCoins;
+      if (partial.herbCount !== void 0) this.herbCount = partial.herbCount;
+      if (partial.powerCount !== void 0) this.powerCount = partial.powerCount;
+      if (partial.equipWeapon !== void 0) this.equipWeapon = partial.equipWeapon;
+      if (partial.equipArmor !== void 0) this.equipArmor = partial.equipArmor;
+      if (partial.lastGachaText !== void 0) this.lastGachaText = partial.lastGachaText;
+      if (partial.battleGained !== void 0) this.battleGained = partial.battleGained;
       if (partial.actionState !== void 0) this.actionState = partial.actionState;
       if (partial.paused !== void 0) this.paused = partial.paused;
       if (partial.bgmOn !== void 0) this.bgmOn = partial.bgmOn;
@@ -4681,9 +5076,6 @@
       if (partial.declineMore !== void 0) this.declineMore = partial.declineMore;
       if (partial.modal !== void 0) {
         this.modal = partial.modal;
-        if (this.modal === "saveHero" && this.hero) {
-          this.draftName = this.hero.name;
-        }
       }
       if (partial.screen === "decline" && prevScreen !== "decline") {
         this.spinDisplay = { ...ZERO_STATS };
@@ -4708,7 +5100,12 @@
         this.actionState?.speed ?? 0,
         this.actionState?.stage ?? 0,
         this.hero?.id ?? "",
-        this.hero?.age ?? 0
+        this.hero?.age ?? 0,
+        // Round 14: item counts are part of the key — using an item
+        // changes them, and the HUD item buttons must redraw with the
+        // new count instead of being swallowed by the patch path.
+        this.herbCount,
+        this.powerCount
       ].join("|");
       if (this.screen === "playing" && hudKey === this.lastHudKey && this.patchActionHud()) {
         return;
@@ -5025,16 +5422,18 @@
       } else if (this.screen === "playing") {
         html = this.renderActionHud();
       } else if (this.screen === "clear" || this.screen === "gameover") {
-        html = this.renderActionHud() + this.renderEndModal();
+        html = this.renderActionHud() + (this.screen === "clear" && !this.legendClear ? this.renderBattleResultSimple() : this.renderEndModal());
       }
-      if (this.modal === "saves") {
-        html += this.renderSavesModal();
-      } else if (this.modal === "saveHero") {
-        html += this.renderSaveHeroModal();
-      } else if (this.modal === "credits") {
+      if (this.modal === "credits") {
         html += this.renderCreditsModal();
       } else if (this.modal === "settings") {
         html += this.renderSettingsModal();
+      } else if (this.modal === "shop") {
+        html += this.renderShopModal();
+      } else if (this.modal === "tutorial") {
+        html += this.renderTutorialModal();
+      } else if (this.modal === "confirmReset") {
+        html += this.renderConfirmResetModal();
       }
       if (this.toastText) {
         html += `
@@ -5073,8 +5472,8 @@
             <button id="btn-start-raising" data-start="true" aria-label="Start" class="btn-game btn-primary" style="font-size:clamp(16px,2.6vw,19px);padding:12px 20px;">
               \u5192\u967A\u3092\u306F\u3058\u3081\u308B\uFF0812\u6B73\u304B\u3089\uFF09
             </button>
-            <button id="btn-open-saves" class="btn-game btn-blue" style="font-size:clamp(14px,2.2vw,16px);padding:10px 18px;">
-              \u4FDD\u5B58\u3057\u305F\u82F1\u96C4\u3067\u51FA\u6483\uFF08${this.savedHeroes.length}\u4EBA\uFF09
+            <button id="btn-open-shop" class="btn-game btn-blue" style="font-size:clamp(14px,2.2vw,16px);padding:10px 18px;">
+              \u30B7\u30E7\u30C3\u30D7\uFF08\u88C5\u5099\u30AC\u30C1\u30E3\u30FB\u30A2\u30A4\u30C6\u30E0\uFF09\u3000\u30B3\u30A4\u30F3 ${this.walletCoins}
             </button>
           </div>
           <div style="margin-top:10px;font-size:12px;font-weight:700;color:#7d4822;">
@@ -5182,9 +5581,6 @@
           <button id="btn-go-action" class="btn-game btn-green" style="font-size:17px;padding:10px;white-space:normal;line-height:1.35;">
             \u30A2\u30AF\u30B7\u30E7\u30F3\u3078\u51FA\u6483\uFF0820\u6B73\u30FB${this.esc(bossForStage(1).name)}\u6226\u3078\uFF09
           </button>
-          <button id="btn-save-hero" class="btn-game btn-gold" style="font-size:13.5px;">
-            \u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6
-          </button>
         </div>
         ${batchHtml}` : `
         <div style="display:grid;grid-template-columns:1fr;gap:8px;">
@@ -5195,7 +5591,10 @@
       return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <span class="story-badge" style="font-size:14px;">\u5E74\u9F62\uFF1A ${h.age}\u6B73</span>
-        <button id="btn-settings" class="btn-game btn-slate btn-sm">\u8A2D\u5B9A</button>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-open-shop" class="btn-game btn-blue btn-sm">\u8CB7\u3044\u7269 ${this.walletCoins}</button>
+          <button id="btn-settings" class="btn-game btn-slate btn-sm">\u8A2D\u5B9A</button>
+        </div>
       </div>
 
       <div style="display:flex;align-items:center;justify-content:center;flex:1;padding:4px 0;">
@@ -5232,9 +5631,6 @@
           <button id="btn-decline-next" class="btn-game btn-green" style="font-size:17px;padding:10px;">
             ${this.declineToAge}\u6B73\u306E\u30DC\u30B9\u6226\u3078\u51FA\u6483
           </button>
-          <button id="btn-title" class="btn-game btn-slate btn-sm">
-            \u30BF\u30A4\u30C8\u30EB\u3078\uFF08\u3053\u306E\u30E9\u30F3\u306F\u3053\u3053\u307E\u3067\uFF09
-          </button>
         </div>` : `
         <div style="display:grid;grid-template-columns:1fr;gap:8px;">
           <button id="btn-decline-spin" class="btn-game btn-primary" style="font-size:17px;padding:10px;" ${this.spinning ? "disabled" : ""}>
@@ -5251,6 +5647,7 @@
           <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#c7d2fe,#818cf8);">\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8</span>
         </div>
         <div style="display:flex;gap:8px;">
+          <button id="btn-open-shop" class="btn-game btn-blue btn-sm">\u8CB7\u3044\u7269 ${this.walletCoins}</button>
           <button id="btn-settings" class="btn-game btn-slate btn-sm">\u8A2D\u5B9A</button>
         </div>
       </div>
@@ -5294,10 +5691,17 @@
               \u500D\u901F: 1 / 2 / 3 \u30AD\u30FC\u3000\u30DD\u30FC\u30BA\u89E3\u9664: Esc
             </div>
             <button id="btn-resume" class="btn-game btn-green interactive">\u3064\u3065\u3051\u308B</button>
-            <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">12\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059</button>
-            <button id="btn-title" class="btn-game btn-slate interactive">\u30BF\u30A4\u30C8\u30EB\u3078</button>
           </div>
         </div>` : "";
+      const itemBarHtml = this.screen === "playing" && !this.paused ? `
+      <div style="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:60;display:flex;gap:10px;width:min(430px,94vw);">
+        <button id="btn-use-herb" class="btn-game btn-green interactive" style="flex:1;min-height:58px;font-size:16px;" ${this.herbCount > 0 ? "" : "disabled"}>
+          \u85AC\u8349 \xD7${this.herbCount}<br/><span style="font-size:11.5px;">\u30BF\u30C3\u30D7\u3067\u56DE\u5FA9</span>
+        </button>
+        <button id="btn-use-power" class="btn-game interactive" style="flex:1;min-height:58px;font-size:16px;background:linear-gradient(180deg,#fdba74,#ea580c);color:#fff;" ${this.powerCount > 0 ? "" : "disabled"}>
+          \u95D8\u6C17\u306E\u85AC \xD7${this.powerCount}<br/><span style="font-size:11.5px;">\u30BF\u30C3\u30D7\u3067\u653B\u6483\u30A2\u30C3\u30D7</span>
+        </button>
+      </div>` : "";
       const speedBtn = (m, label) => `
       <button class="btn-game btn-sm btn-speed interactive" data-speed="${m}" style="${st.speed === m ? "background:linear-gradient(180deg,#ffd84d,#f59e0b);color:#4b2b14;" : "background:linear-gradient(180deg,#94a3b8,#64748b);"}">${label}</button>`;
       return `
@@ -5346,24 +5750,24 @@
       </div>
       <div></div>
       ${pauseOverlay}
+      ${itemBarHtml}
     `;
     }
     // ---- Settings panel (top-right 「設定」 button) ----
     // Everything that is not core play lives here: sound on/off (BGM /
-    // SFX separately), the run's fate-rolled difficulty (display only —
-    // it is decided when a hero's adventure begins, never chosen), and
-    // the raising support actions （リセマラ / 高速育成 / 一気に20歳）,
-    // shown enabled only where they make sense, with the reason written
-    // out when they do not.
+    // SFX separately), the cut-in toggle (no explanation text — round
+    // 14, user), the run's fate-rolled difficulty (display only; it
+    // is decided by fate when a hero is born and can NOT be redrawn —
+    // round 14 abolished リセマラ entirely), the raising support
+    // actions (高速育成 / 一気に20歳), credits, and the full
+    // player-data reset (behind a confirmation dialog).
     renderSettingsModal() {
       const h = this.hero;
       const inRaising = this.screen === "raising";
       const inDecline = this.screen === "decline";
       const busy = this.spinning || this.autoSpinning;
-      const rerollEnabled = (inRaising || inDecline) && !busy;
-      const rerollReason = rerollEnabled ? "" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
       const fastEnabled = inRaising && !!h && h.age < PEAK_AGE && !busy;
-      const fastReason = fastEnabled ? "" : inDecline ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093" : inRaising && h && h.age >= PEAK_AGE ? "20\u6B73\u306B\u5230\u9054\u6E08\u307F\u3067\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
+      const fastReason = fastEnabled ? "" : inDecline ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093" : inRaising && h && h.age >= PEAK_AGE ? "20\u6B73\u306B\u5230\u9054\u6E08\u307F\u3067\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u3059" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
       const rowLabel = (t) => `<div style="font-size:12px;font-weight:900;color:#8c6239;">${t}</div>`;
       const reasonHtml = (r) => r ? `<div style="font-size:11.5px;font-weight:700;color:#a16207;">${r}</div>` : "";
       return `
@@ -5385,14 +5789,13 @@
               ${rowLabel("\u8868\u793A")}
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;align-items:center;">
                 <button id="btn-toggle-cutin" class="btn-game btn-sm ${this.cutinOn ? "btn-green" : "btn-slate"} interactive">\u30AB\u30C3\u30C8\u30A4\u30F3 ${this.cutinOn ? "\u30AA\u30F3" : "\u30AA\u30D5"}</button>
-                <span style="font-size:11.5px;font-weight:700;color:#7d4822;">\u5FC5\u6BBA\u6280\u306E\u30AB\u30C3\u30C8\u30A4\u30F3\u8868\u793A\u3002\u30AA\u30D5\u3067\u306F\u6280\u540D\u3060\u3051\u3092\u6587\u5B57\u3067\u8868\u793A\u3057\u307E\u3059</span>
               </div>
             </div>
             <div>
               ${rowLabel("\u96E3\u6613\u5EA6")}
               <div style="font-size:13.5px;font-weight:800;color:#5c371c;line-height:1.55;margin-top:2px;">
                 \u4ECA\u56DE\u306E\u96E3\u6613\u5EA6\uFF1A <span style="color:#d62839;">\u8A2D\u5B9A${this.difficulty}</span><br/>
-                <span style="font-size:12px;font-weight:700;color:#7d4822;">\u96E3\u6613\u5EA6\u306F\u65B0\u3057\u3044\u82F1\u96C4\u306E\u5192\u967A\u306E\u306F\u3058\u307E\u308A\u306B\u904B\u547D\u3067\u6C7A\u307E\u308A\u307E\u3059\uFF08\u8A2D\u5B9A1\u301C6\uFF09\u3002\u5F15\u304D\u76F4\u3057\u305F\u3044\u6642\u306F\u30EA\u30BB\u30DE\u30E9\u3092\u3002</span>
+                <span style="font-size:12px;font-weight:700;color:#7d4822;">\u96E3\u6613\u5EA6\u306F\u82F1\u96C4\u304C\u751F\u307E\u308C\u305F\u6642\u306B\u904B\u547D\u3067\u6C7A\u307E\u308A\u307E\u3059\uFF08\u8A2D\u5B9A1\u301C6\uFF09\u3002\u5F15\u304D\u76F4\u3057\u306F\u3067\u304D\u307E\u305B\u3093\u3002</span>
               </div>
             </div>
             <div>
@@ -5401,15 +5804,13 @@
                 <button id="btn-settings-autospin" class="btn-game btn-gold btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u9AD8\u901F\u80B2\u6210\uFF08\u81EA\u52D5\u3067\u56DE\u3057\u7D9A\u3051\u308B\uFF09</button>
                 <button id="btn-settings-skip" class="btn-game btn-blue btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u4E00\u6C17\u306B20\u6B73</button>
                 ${reasonHtml(fastReason)}
-                <button id="btn-settings-reroll" class="btn-game btn-purple btn-sm interactive" ${rerollEnabled ? "" : "disabled"}>\u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09\u2014 \u96E3\u6613\u5EA6\u3082\u5F15\u304D\u76F4\u3057</button>
-                ${reasonHtml(rerollReason)}
               </div>
             </div>
             <div>
               ${rowLabel("\u305D\u306E\u4ED6")}
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
                 <button id="btn-settings-credits" class="btn-game btn-slate btn-sm interactive">\u30AF\u30EC\u30B8\u30C3\u30C8</button>
-                <button id="btn-settings-title" class="btn-game btn-slate btn-sm interactive">\u30BF\u30A4\u30C8\u30EB\u3078</button>
+                <button id="btn-settings-reset" class="btn-game btn-sm interactive" style="background:linear-gradient(180deg,#f87171,#b91c1c);color:#fff;">\u30D7\u30EC\u30A4\u30E4\u30FC\u30C7\u30FC\u30BF\u3092\u5168\u3066\u524A\u9664\u3059\u308B</button>
               </div>
             </div>
           </div>
@@ -5417,6 +5818,36 @@
       </div>
     `;
     }
+    // ---- Post-battle screen, per-battle (round 14, user) ----
+    // After an ordinary victory the player needs exactly two things:
+    // 勝利， and — if the hero learned a 技 (special ability) in that
+    // battle — its name. No stats, no score, no coins (the rich
+    // results live only on the run-end screen below). The proceed
+    // button is labelled 「10年後の戦闘へ」: it goes to the aging
+    // (decline) slot and then the next age's boss, but this screen
+    // itself never mentions 衰え.
+    renderBattleResultSimple() {
+      const gainedHtml = this.battleGained.length > 0 ? `<div style="background:#fff7ed;border:3px solid #ea580c;border-radius:12px;padding:8px 10px;font-size:14px;font-weight:900;color:#9a3412;line-height:1.55;">
+             \u6280\u3092\u899A\u3048\u305F\uFF01<br/>${this.battleGained.map((n) => this.esc(n)).join("\u3001")}
+           </div>` : "";
+      return `
+      <div class="modal-backdrop">
+        <div class="story-panel modal-card" style="max-width:400px;text-align:center;">
+          <h2 style="margin:4px 0;font-size:34px;color:#1ea653;">\u52DD\u5229</h2>
+          ${gainedHtml}
+          <button id="btn-to-decline" class="btn-game btn-green interactive" style="font-size:18px;padding:12px;">
+            10\u5E74\u5F8C\u306E\u6226\u95D8\u3078
+          </button>
+        </div>
+      </div>
+    `;
+    }
+    // ---- Run-end results (legend / death) ----
+    // The RICH results screen exists only here, when a run ends:
+    // final stats against the age-20 peak, abilities, the run's fate
+    // difficulty, and the standing records. Round 14 (user): the
+    // buttons are exactly one — the next hero of the relay. No hero
+    // save, no 生まれ直す, no タイトルへもどる.
     renderEndModal() {
       const h = this.hero;
       const st = this.actionState;
@@ -5445,7 +5876,7 @@
           ${statRows}
         </div>
         <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;">
-          <div style="font-size:12px;font-weight:900;color:#8c6239;margin-bottom:5px;">\u767A\u73FE\u3057\u305F\u7279\u6B8A\u80FD\u529B</div>
+          <div style="font-size:12px;font-weight:900;margin-bottom:5px;color:#8c6239;">\u767A\u73FE\u3057\u305F\u7279\u6B8A\u80FD\u529B</div>
           <div style="display:flex;flex-wrap:wrap;gap:5px;">${abilityResultHtml}</div>
         </div>
         <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;font-size:13px;font-weight:800;color:#5c371c;line-height:1.6;">
@@ -5473,79 +5904,108 @@
           ${resultDetailHtml}
           ${handoverHtml}
           ${isClear && this.legendClear ? `<p style="font-weight:900;margin:8px 0 0;color:#b45309;font-size:17px;">\u4F1D\u8AAC\u9054\u6210\u3002100\u6B73\u306E\u9650\u754C\u3092\u6226\u3044\u629C\u304D\u307E\u3057\u305F</p>` : ""}
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
-            ${isClear && this.agingNext ? `<button id="btn-to-decline" class="btn-game btn-purple interactive" style="grid-column:1 / -1;">
-                  \u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3078\u9032\u3080\uFF08${this.nextAge}\u6B73\u3078\uFF09
-                </button>` : ""}
-            <button id="btn-save-hero" class="btn-game btn-gold interactive">
-              \u82F1\u96C4\u3092\u30BB\u30FC\u30D6
-            </button>
-            <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">
-              12\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059
-            </button>
-            <button id="btn-title" class="btn-game btn-slate interactive" style="grid-column:1 / -1;">
-              \u30BF\u30A4\u30C8\u30EB\u3078\u3082\u3069\u308B
+          <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-top:4px;">
+            <button id="btn-next-hero" class="btn-game btn-purple interactive" style="font-size:17px;padding:11px;">
+              \u6B21\u306E\u82F1\u96C4\u306E\u5192\u967A\u3078\uFF0812\u6B73\u304B\u3089\uFF09
             </button>
           </div>
         </div>
       </div>
     `;
     }
-    renderSavesModal() {
-      const listHtml = this.savedHeroes.length === 0 ? `<div style="text-align:center;padding:24px;font-weight:700;color:#7d4822;">
-             \u307E\u3060\u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u304C\u3044\u307E\u305B\u3093\u3002<br/>20\u6B73\u307E\u3067\u80B2\u3066\u3066\u300C\u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6\u300D\u3067\u4FDD\u5B58\u3057\u3088\u3046\uFF01
-           </div>` : this.savedHeroes.map(
-        (sh) => `
-              <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                <div style="flex:1;min-width:190px;">
-                  <div style="display:flex;align-items:center;gap:8px;font-weight:900;font-size:15px;">
-                    <span class="story-badge" style="font-size:12px;padding:2px 8px;">${this.esc(sh.grade)}</span>
-                    <span>${this.esc(sh.name)}</span>
-                  </div>
-                  <div style="font-size:12px;font-weight:700;color:#5c371c;margin-top:4px;">
-                    \u4F53${sh.stats.hp} \u653B${sh.stats.atk} \u9632${sh.stats.def} \u901F${sh.stats.spd} \u8DF3${sh.stats.jmp} \u904B${sh.stats.luck}
-                  </div>
-                  <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">
-                    ${sh.abilities.map((id) => `<span class="ability-chip" style="font-size:11px;padding:2px 7px;">${ABILITIES[id].name}</span>`).join("")}
-                  </div>
-                </div>
-                <div style="display:flex;gap:6px;">
-                  <button class="btn-game btn-green btn-sm btn-launch-saved" data-hero-id="${this.esc(sh.id)}">\u51FA\u6483</button>
-                  <button class="btn-game btn-slate btn-sm btn-del-saved" data-hero-id="${this.esc(sh.id)}">\u524A\u9664</button>
-                </div>
-              </div>`
-      ).join("");
+    // ---- Shop (round 14): equipment gacha + consumable items ----
+    // Coins (earned from boss kills, kept in a persistent wallet) are
+    // spent here. The gacha draws a weapon or armor for the CURRENT
+    // hero: a stronger draw equips at once, a weaker/equal one is
+    // bought back for a few coins on the spot. Consumables are
+    // player-timed in battle (bottom-of-screen buttons), never
+    // auto-used.
+    equipLine(label, item) {
+      return item ? `${label}\uFF1A <b>${this.esc(item.name)}</b>\uFF08${equipRarityLabel(item.rarity)}\u30FB${equipEffectText(item)}\uFF09` : `${label}\uFF1A \u306A\u3057`;
+    }
+    renderShopModal() {
+      const canGacha = this.walletCoins >= GACHA_COST;
+      const gachaResultHtml = this.lastGachaText ? `<div style="background:#fff7ed;border:3px solid #ea580c;border-radius:12px;padding:7px 10px;font-size:13px;font-weight:900;color:#9a3412;line-height:1.5;">${this.esc(this.lastGachaText)}</div>` : "";
       return `
       <div class="modal-backdrop">
-        <div class="story-panel modal-card">
+        <div class="story-panel modal-card" style="max-width:440px;">
           <div style="display:flex;align-items:center;justify-content:space-between;">
-            <h2 style="margin:0;font-size:20px;">\u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u305F\u3061</h2>
+            <h2 style="margin:0;font-size:20px;">\u30B7\u30E7\u30C3\u30D7</h2>
             <button id="btn-close-modal" class="btn-game btn-slate btn-sm interactive">\u9589\u3058\u308B</button>
           </div>
-          <div class="modal-scroll">${listHtml}</div>
+          <div class="modal-scroll">
+            <div style="font-size:15px;font-weight:900;color:#5c371c;">
+              \u6240\u6301\u30B3\u30A4\u30F3\uFF1A <span style="color:#d62839;">${this.walletCoins}</span>
+            </div>
+            <div>
+              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u73FE\u5728\u306E\u88C5\u5099\uFF08\u3053\u306E\u82F1\u96C4\uFF09</div>
+              <div style="font-size:13px;font-weight:800;color:#5c371c;line-height:1.6;margin-top:2px;">
+                ${this.equipLine("\u6B66\u5668", this.equipWeapon)}<br/>
+                ${this.equipLine("\u9632\u5177", this.equipArmor)}
+              </div>
+            </div>
+            <div>
+              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u88C5\u5099\u30AC\u30C1\u30E3\uFF081\u56DE ${GACHA_COST} \u30B3\u30A4\u30F3\uFF09</div>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
+                <button id="btn-gacha-weapon" class="btn-game btn-gold btn-sm interactive" ${canGacha ? "" : "disabled"}>\u6B66\u5668\u30AC\u30C1\u30E3\u3092\u56DE\u3059</button>
+                <button id="btn-gacha-armor" class="btn-game btn-gold btn-sm interactive" ${canGacha ? "" : "disabled"}>\u9632\u5177\u30AC\u30C1\u30E3\u3092\u56DE\u3059</button>
+                ${canGacha ? "" : `<div style="font-size:11.5px;font-weight:700;color:#a16207;">\u30B3\u30A4\u30F3\u304C\u8DB3\u308A\u307E\u305B\u3093\uFF08\u30DC\u30B9\u3092\u5012\u3059\u3068\u624B\u306B\u5165\u308A\u307E\u3059\uFF09</div>`}
+              </div>
+              ${gachaResultHtml}
+              <div style="font-size:11.5px;font-weight:700;color:#7d4822;line-height:1.5;">
+                \u52B9\u679C\u306F\u63A7\u3048\u3081\u3067\u3059\u3002\u4ECA\u306E\u88C5\u5099\u3088\u308A\u5F31\u3044\u3082\u306E\u304C\u51FA\u305F\u3089\u3001\u305D\u306E\u5834\u3067\u8CB7\u3044\u53D6\u308A\u307E\u3059\u3002\u88C5\u5099\u306F\u3053\u306E\u82F1\u96C4\u306E\u5192\u967A\u306E\u9593\u3060\u3051\u6709\u52B9\u3067\u3059\u3002
+              </div>
+            </div>
+            <div>
+              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u30A2\u30A4\u30C6\u30E0\uFF08\u6226\u95D8\u4E2D\u306B\u30BF\u30C3\u30D7\u3067\u4F7F\u3046\uFF09</div>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
+                <button id="btn-buy-herb" class="btn-game btn-green btn-sm interactive" ${this.walletCoins >= HERB_PRICE ? "" : "disabled"}>\u85AC\u8349\u3092\u8CB7\u3046\uFF08${HERB_PRICE} \u30B3\u30A4\u30F3\uFF09\u2014 \u6240\u6301 ${this.herbCount}</button>
+                <button id="btn-buy-power" class="btn-game btn-sm interactive" style="background:linear-gradient(180deg,#fdba74,#ea580c);color:#fff;" ${this.walletCoins >= POWER_PRICE ? "" : "disabled"}>\u95D8\u6C17\u306E\u85AC\u3092\u8CB7\u3046\uFF08${POWER_PRICE} \u30B3\u30A4\u30F3\uFF09\u2014 \u6240\u6301 ${this.powerCount}</button>
+              </div>
+              <div style="font-size:11.5px;font-weight:700;color:#7d4822;line-height:1.5;">
+                \u85AC\u8349\uFF1A HP\u3092\u5927\u304D\u304F\u56DE\u5FA9\u3002\u95D8\u6C17\u306E\u85AC\uFF1A \u305D\u306E\u6226\u95D8\u306E\u9593\u3001\u653B\u6483\u30A2\u30C3\u30D7\u3002\u3069\u3061\u3089\u3082\u81EA\u52D5\u3067\u306F\u4F7F\u308F\u308C\u307E\u305B\u3093\u3002\u6226\u95D8\u4E2D\u3001\u753B\u9762\u4E0B\u306E\u30DC\u30BF\u30F3\u3092\u81EA\u5206\u306E\u30BF\u30A4\u30DF\u30F3\u30B0\u3067\u62BC\u3057\u3066\u4F7F\u3044\u307E\u3059\u3002
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     `;
     }
-    // Stage replay (round 6): pick any stage up to the frontier+1
-    // (i.e. every cleared stage plus the next frontier stage). The
-    // frontier progression stays the default sortie when nothing is
-    // selected.
-    renderSaveHeroModal() {
+    // ---- Age-30 tutorial (round 14, user) ----
+    // Shown exactly once: the first time the player advances to the
+    // age-30 battle phase (right after the first age-20 clear, on the
+    // way into the aging slot). The controller sets the seen flag
+    // when it shows this, so it never auto-appears again; closing it
+    // proceeds to the decline slot.
+    renderTutorialModal() {
       return `
       <div class="modal-backdrop">
-        <div class="story-panel modal-card" style="max-width:400px;">
-          <h2 style="margin:0;font-size:20px;">\u82F1\u96C4\u3092\u30BB\u30FC\u30D6</h2>
-          <p style="margin:0;font-size:13px;font-weight:700;color:#5c371c;">
-            \u82F1\u96C4\u306E\u540D\u524D\u3092\u6C7A\u3081\u3066\u4FDD\u5B58\u3059\u308B\u3068\u3001\u6B21\u56DE\u3059\u3050\u30A2\u30AF\u30B7\u30E7\u30F3\u30D1\u30FC\u30C8\u304B\u3089\u904A\u3079\u307E\u3059\u3002
-          </p>
-          <div style="display:flex;gap:8px;">
-            <input id="input-hero-name" class="hero-name-input" type="text" maxlength="16" value="${this.esc(this.draftName)}" />
-            <button id="btn-rand-name" class="btn-game btn-blue btn-sm interactive">\u30E9\u30F3\u30C0\u30E0</button>
+        <div class="story-panel modal-card" style="max-width:440px;">
+          <h2 style="margin:0;font-size:20px;">30\u6B73\u306E\u6226\u95D8\u3078 \u2014 \u30B7\u30E7\u30C3\u30D7\u3068\u30A2\u30A4\u30C6\u30E0</h2>
+          <div class="modal-scroll" style="font-size:13.5px;font-weight:700;color:#5c371c;line-height:1.65;">
+            <p style="margin:0;">20\u6B73\u306E\u30DC\u30B9\u3092\u5012\u3057\u3066\u3001<b>\u30B3\u30A4\u30F3</b>\u3092\u624B\u306B\u5165\u308C\u307E\u3057\u305F\u3002\u30B3\u30A4\u30F3\u306F<b>\u30B7\u30E7\u30C3\u30D7</b>\u3067\u4F7F\u3048\u307E\u3059\uFF08\u30BF\u30A4\u30C8\u30EB\u30FB\u80B2\u6210\u30FB\u8870\u3048\u753B\u9762\u306E\u300C\u8CB7\u3044\u7269\u300D\u30DC\u30BF\u30F3\uFF09\u3002</p>
+            <p style="margin:0;"><b>\u88C5\u5099\u30AC\u30C1\u30E3</b>\uFF1A \u6B66\u5668\u30FB\u9632\u5177\u304C\u624B\u306B\u5165\u308A\u3001\u4ECA\u306E\u82F1\u96C4\u304C\u5C11\u3057\u3060\u3051\u5F37\u304F\u306A\u308A\u307E\u3059\u3002<br/>
+            <b>\u30A2\u30A4\u30C6\u30E0</b>\uFF1A \u85AC\u8349\uFF08\u56DE\u5FA9\uFF09\u3068\u95D8\u6C17\u306E\u85AC\uFF08\u653B\u6483\u30A2\u30C3\u30D7\uFF09\u304C\u8CB7\u3048\u307E\u3059\u3002</p>
+            <p style="margin:0;">\u30A2\u30A4\u30C6\u30E0\u306F<b>\u81EA\u52D5\u3067\u306F\u4F7F\u308F\u308C\u307E\u305B\u3093</b>\u3002\u6226\u95D8\u4E2D\u3001\u753B\u9762\u4E0B\u306B\u5927\u304D\u306A\u30DC\u30BF\u30F3\u304C\u51FA\u308B\u306E\u3067\u3001<b>\u81EA\u5206\u306E\u30BF\u30A4\u30DF\u30F3\u30B0\u3067\u30BF\u30C3\u30D7</b>\u3057\u3066\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044\u3002\u30D4\u30F3\u30C1\u306E\u6642\u306B\u85AC\u8349\u3001\u653B\u3081\u305F\u3044\u6642\u306B\u95D8\u6C17\u306E\u85AC \u2014 \u4F7F\u3044\u3069\u3053\u308D\u304C\u8155\u306E\u898B\u305B\u3069\u3053\u308D\u3067\u3059\u3002</p>
+            <p style="margin:0;font-size:12px;color:#7d4822;">\u3053\u306E\u8AAC\u660E\u306F\u4ECA\u56DE\u3060\u3051\u8868\u793A\u3055\u308C\u307E\u3059\u3002</p>
           </div>
-          <div style="display:flex;gap:8px;justify-content:flex-end;">
-            <button id="btn-close-modal" class="btn-game btn-slate btn-sm interactive">\u30AD\u30E3\u30F3\u30BB\u30EB</button>
-            <button id="btn-confirm-save" class="btn-game btn-gold btn-sm interactive">\u4FDD\u5B58\u3059\u308B</button>
+          <button id="btn-tutorial-close" class="btn-game btn-green interactive" style="font-size:16px;padding:11px;">\u308F\u304B\u3063\u305F</button>
+        </div>
+      </div>
+    `;
+    }
+    // ---- Full-reset confirmation (round 14, user) ----
+    renderConfirmResetModal() {
+      return `
+      <div class="modal-backdrop">
+        <div class="story-panel modal-card" style="max-width:400px;text-align:center;">
+          <h2 style="margin:0;font-size:20px;color:#b91c1c;">\u672C\u5F53\u306B\u524A\u9664\u3057\u307E\u3059\u304B\uFF1F</h2>
+          <p style="margin:0;font-size:13.5px;font-weight:700;color:#5c371c;line-height:1.6;">
+            \u8A18\u9332\u30FB\u30B3\u30A4\u30F3\u30FB\u30A2\u30A4\u30C6\u30E0\u30FB\u8A2D\u5B9A\u306A\u3069\u3001\u30D7\u30EC\u30A4\u30E4\u30FC\u30C7\u30FC\u30BF\u3092<b>\u5168\u3066</b>\u524A\u9664\u3057\u307E\u3059\u3002\u5143\u306B\u306F\u623B\u305B\u307E\u305B\u3093\u3002
+          </p>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button id="btn-confirm-reset" class="btn-game interactive" style="background:linear-gradient(180deg,#f87171,#b91c1c);color:#fff;font-size:16px;padding:11px;">\u5168\u3066\u524A\u9664\u3059\u308B</button>
+            <button id="btn-close-modal" class="btn-game btn-slate interactive">\u30AD\u30E3\u30F3\u30BB\u30EB</button>
           </div>
         </div>
       </div>
@@ -5595,7 +6055,6 @@
         const cutinOn = this.cb.onToggleCutin();
         this.setState({ cutinOn });
       });
-      on("btn-settings-reroll", () => this.cb.onRebirth());
       on("btn-settings-autospin", () => {
         this.setState({ modal: "none" });
         this.cb.onAutoSpin();
@@ -5605,8 +6064,17 @@
         this.cb.onSkipTo15();
       });
       on("btn-settings-credits", () => this.cb.onOpenCredits());
-      on("btn-settings-title", () => this.cb.onReturnTitle());
-      on("btn-open-saves", () => this.cb.onOpenSaves());
+      on("btn-settings-reset", () => this.setState({ modal: "confirmReset" }));
+      on("btn-confirm-reset", () => this.cb.onResetAll());
+      on("btn-open-shop", () => this.cb.onOpenShop());
+      on("btn-gacha-weapon", () => this.cb.onGacha("weapon"));
+      on("btn-gacha-armor", () => this.cb.onGacha("armor"));
+      on("btn-buy-herb", () => this.cb.onBuyItem("herb"));
+      on("btn-buy-power", () => this.cb.onBuyItem("power"));
+      on("btn-use-herb", () => this.cb.onUseItem("herb"));
+      on("btn-use-power", () => this.cb.onUseItem("power"));
+      on("btn-tutorial-close", () => this.cb.onTutorialClose());
+      on("btn-next-hero", () => this.cb.onStartNextHero());
       on("btn-close-modal", () => this.cb.onCloseModal());
       on("btn-spin", () => this.cb.onSpinOnce());
       this.root.querySelectorAll(".slot-cabinet").forEach((el) => {
@@ -5617,8 +6085,6 @@
         });
       });
       on("btn-go-action", () => this.cb.onStartAction());
-      on("btn-save-hero", () => this.setState({ modal: "saveHero" }));
-      on("btn-title", () => this.cb.onReturnTitle());
       on("btn-pause", () => this.cb.onTogglePause());
       on("btn-resume", () => this.cb.onTogglePause());
       on("btn-next-stage", () => this.cb.onNextStage());
@@ -5629,30 +6095,6 @@
         el.addEventListener("click", () => {
           const m = Number(el.dataset.speed ?? 1);
           this.cb.onSpeedChange(m);
-        });
-      });
-      on("btn-rebirth-from-action", () => this.cb.onRebirth());
-      on("btn-rand-name", () => {
-        this.draftName = generateHeroName();
-        const inp = document.getElementById("input-hero-name");
-        if (inp) inp.value = this.draftName;
-      });
-      on("btn-confirm-save", () => {
-        const inp = document.getElementById("input-hero-name");
-        const val = (inp?.value ?? this.draftName).trim() || generateHeroName();
-        this.cb.onSaveHeroConfirm(val);
-      });
-      this.root.querySelectorAll(".btn-launch-saved").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const id = btn.getAttribute("data-hero-id");
-          const found = this.savedHeroes.find((h) => h.id === id);
-          if (found) this.cb.onLaunchSavedHero(found);
-        });
-      });
-      this.root.querySelectorAll(".btn-del-saved").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const id = btn.getAttribute("data-hero-id");
-          if (id) this.cb.onDeleteSavedHero(id);
         });
       });
     }
@@ -5666,8 +6108,20 @@
     constructor() {
       this.screen = "title";
       this.currentHero = createNewbornHero(0);
-      this.savedHeroes = [];
       this.records = { bestScore: 0, clears: 0, totalRebirths: 0 };
+      // Round 14 shop: persistent wallet (coins / consumables /
+      // tutorial flag) + the current hero's equipment (per-run: a new
+      // hero starts unequipped; gear lives and dies with his run).
+      this.shop = { coins: 0, herbs: 0, powerPotions: 0, tutorialSeen: false };
+      this.equipment = { weapon: null, armor: null };
+      // Ability snapshot at battle start, diffed at battle end so the
+      // simple post-battle screen can name any 技 learned in that
+      // battle (round 14). Abilities are slot drops today, so the diff
+      // is normally empty — the display is correct either way.
+      this.abilitiesAtBattleStart = [];
+      // Set when the age-30 tutorial is on screen in front of the
+      // decline the player asked for; closing it proceeds there.
+      this.tutorialBeforeDecline = false;
       this.rebirths = 0;
       this.spinning = false;
       this.autoSpinning = false;
@@ -5694,7 +6148,7 @@
       this.clearsThisRun = 0;
       this.speed = 1;
       // Difficulty is rolled by fate at each run start (設定1〜6, uniform) —
-      // never chosen by the player. リセマラ re-rolls it with the hero.
+      // never chosen by the player, and (round 14) never redrawn.
       this.difficulty = 3;
       this.generation = 1;
       this.peakStats = null;
@@ -5728,50 +6182,35 @@
         onSkipSpin: () => this.skipSpin(),
         onAutoSpin: () => this.startAutoSpin(),
         onSkipTo15: () => this.skipToAge15(),
-        onRebirth: () => this.startRaising(true),
         onStartAction: () => this.launchAction(this.currentHero),
-        onOpenSaves: () => {
-          audio.unlock();
-          audio.playSfx("click");
-          this.ui.setState({ modal: "saves", savedHeroes: this.savedHeroes });
-        },
         onCloseModal: () => {
           audio.playSfx("click");
           this.ui.setState({ modal: "none" });
         },
-        onLaunchSavedHero: (hero) => {
+        // Round 14: the only "start over" — the run-end screen's next
+        // hero. startRaising(true) keeps its relay meaning (the
+        // rebirth counter drives the generation number); it is no
+        // longer reachable mid-run from anywhere.
+        onStartNextHero: () => this.startRaising(true),
+        onOpenShop: () => {
           audio.unlock();
           audio.playSfx("click");
-          this.ui.setState({ modal: "none" });
-          this.currentHero = {
-            ...hero,
-            stats: { ...hero.stats },
-            abilities: [...hero.abilities]
-          };
-          this.clearsThisRun = 0;
-          this.pendingDecline = null;
-          this.pendingDeclineRoll = null;
-          this.rollRunDifficulty();
-          this.generation = this.currentHero.rebirths + 1;
-          this.peakStats = { ...this.currentHero.stats };
-          this.launchAction(this.currentHero);
+          this.pushShopState();
+          this.ui.setState({ modal: "shop" });
         },
-        onDeleteSavedHero: async (id) => {
+        onGacha: (slot) => this.gacha(slot),
+        onBuyItem: (kind) => this.buyItem(kind),
+        onUseItem: (kind) => this.useItem(kind),
+        onTutorialClose: () => {
           audio.playSfx("click");
-          this.savedHeroes = await deleteSavedHero(id);
-          this.ui.setState({ savedHeroes: this.savedHeroes });
-          this.ui.showToast("\u4FDD\u5B58\u30C7\u30FC\u30BF\u3092\u524A\u9664\u3057\u307E\u3057\u305F");
+          this.ui.setState({ modal: "none" });
+          if (this.tutorialBeforeDecline) {
+            this.tutorialBeforeDecline = false;
+            this.enterDecline();
+          }
         },
-        onSaveHeroConfirm: async (name) => {
-          audio.playSfx("roll_lucky");
-          this.currentHero = { ...this.currentHero, name };
-          this.savedHeroes = await saveHeroProfile(this.currentHero);
-          this.ui.setState({
-            hero: this.currentHero,
-            savedHeroes: this.savedHeroes,
-            modal: "none"
-          });
-          this.ui.showToast(`\u300C${name}\u300D\u3092\u30BB\u30FC\u30D6\u3057\u307E\u3057\u305F\uFF01`);
+        onResetAll: () => {
+          void this.resetAll();
         },
         // Round 11: stage select is gone (no onOpenStageSelect /
         // onSelectStage), and there is no retry/replay of a stage
@@ -5779,14 +6218,13 @@
         // hero's current age, and losing ends the run.
         onTogglePause: () => this.togglePause(),
         onNextStage: () => this.launchNextStage(),
-        onEnterDecline: () => this.enterDecline(),
+        onEnterDecline: () => this.requestEnterDecline(),
         onDeclineSpin: () => this.declineSpin(),
         onSpeedChange: (m) => this.setSpeed(m),
         onOpenCredits: () => {
           audio.playSfx("click");
           this.ui.setState({ modal: "credits" });
         },
-        onReturnTitle: () => this.returnToTitle(),
         onOpenSettings: () => {
           audio.unlock();
           audio.playSfx("click");
@@ -5881,24 +6319,24 @@
       void this.hydratePersistentState();
     }
     async hydratePersistentState() {
-      const [heroes, recs, frontier, audioSettings, displaySettings] = await Promise.all([
-        loadSavedHeroes(),
+      const [recs, frontier, audioSettings, displaySettings, shop] = await Promise.all([
         loadRecords(),
         loadFrontierStage(),
         loadAudioSettings(),
-        loadDisplaySettings()
+        loadDisplaySettings(),
+        loadShopData()
       ]);
-      this.savedHeroes = heroes;
       this.records = recs;
       this.rebirths = recs.totalRebirths;
       this.frontierStage = Math.min(frontier, MAX_STAGE);
       this.bgmOn = audioSettings.bgmOn;
       this.sfxOn = audioSettings.sfxOn;
       this.cutinOn = displaySettings.cutinOn;
+      this.shop = shop;
       audio.setBgmMuted(!this.bgmOn);
       audio.setSfxMuted(!this.sfxOn);
+      this.pushShopState();
       this.ui.setState({
-        savedHeroes: this.savedHeroes,
         records: this.records,
         frontierStage: this.frontierStage,
         bgmOn: this.bgmOn,
@@ -5907,10 +6345,152 @@
       });
     }
     /** Fate rolls this run's difficulty (設定1〜6). Called at every run
-     *  start — new hero, リセマラ, and saved-hero sorties alike. */
+     *  start (a new hero's adventure). Round 14: there is no redraw —
+     *  リセマラ was abolished; the roll stands for the whole run. */
     rollRunDifficulty() {
       this.difficulty = rollRandomDifficulty();
       void saveDifficulty(this.difficulty);
+    }
+    // ---- Round 14 shop: wallet, equipment gacha, battle items ----
+    /** Mirror the wallet / inventory / equipment into the UI. */
+    pushShopState() {
+      this.ui.setState({
+        walletCoins: this.shop.coins,
+        herbCount: this.shop.herbs,
+        powerCount: this.shop.powerPotions,
+        equipWeapon: this.equipment.weapon,
+        equipArmor: this.equipment.armor
+      });
+    }
+    saveShop() {
+      void saveShopData(this.shop);
+    }
+    /** Equipment gacha: pay GACHA_COST, draw for the slot. A stronger
+     *  item equips immediately; a weaker/equal one is bought back on
+     *  the spot for GACHA_SELLBACK, so a pull is never a total loss. */
+    gacha(slot) {
+      if (this.shop.coins < GACHA_COST) return;
+      audio.unlock();
+      this.shop.coins -= GACHA_COST;
+      const item = rollEquipment(slot);
+      const current = this.equipment[slot];
+      if (!current || equipPower(item) > equipPower(current)) {
+        this.equipment[slot] = item;
+        this.ui.setState({
+          lastGachaText: `${item.name}\uFF08${item.rarity === "epic" ? "\u6FC0\u30EC\u30A2" : item.rarity === "rare" ? "\u30EC\u30A2" : "\u901A\u5E38"}\uFF09\u3092\u624B\u306B\u5165\u308C\u3066\u88C5\u5099\u3057\u305F\uFF01`
+        });
+        audio.playSfx(item.rarity === "common" ? "roll_lucky" : "jackpot", 0.6);
+      } else {
+        this.shop.coins += GACHA_SELLBACK;
+        this.ui.setState({
+          lastGachaText: `${item.name} \u304C\u51FA\u305F\u304C\u3001\u4ECA\u306E\u88C5\u5099\uFF08${current.name}\uFF09\u306E\u65B9\u304C\u5F37\u3044\u306E\u3067 ${GACHA_SELLBACK} \u30B3\u30A4\u30F3\u3067\u8CB7\u3044\u53D6\u3063\u305F\u3002`
+        });
+        audio.playSfx("roll_normal", 0.5);
+      }
+      this.saveShop();
+      this.pushShopState();
+    }
+    buyItem(kind) {
+      const price = kind === "herb" ? HERB_PRICE : POWER_PRICE;
+      if (this.shop.coins < price) return;
+      audio.unlock();
+      this.shop.coins -= price;
+      if (kind === "herb") this.shop.herbs += 1;
+      else this.shop.powerPotions += 1;
+      audio.playSfx("click");
+      this.saveShop();
+      this.pushShopState();
+    }
+    /** Player-timed item use in battle: the scene applies the
+     *  effect; only a successful application consumes the item. */
+    useItem(kind) {
+      if (this.screen !== "playing" || this.paused) return;
+      const count = kind === "herb" ? this.shop.herbs : this.shop.powerPotions;
+      if (count <= 0) return;
+      const scene = this.getActionScene();
+      if (!scene) return;
+      if (!scene.applyItem(kind)) {
+        if (kind === "herb") this.ui.showToast("HP\u304C\u6E80\u30BF\u30F3\u3067\u3059");
+        return;
+      }
+      if (kind === "herb") this.shop.herbs -= 1;
+      else this.shop.powerPotions -= 1;
+      this.saveShop();
+      this.pushShopState();
+    }
+    /** The simple post-battle screen's 「10年後の戦闘へ」. The FIRST
+     *  time the player advances to the age-30 battle phase (right
+     *  after his first age-20 clear), the shop/item tutorial is
+     *  shown first (round 14, user); the seen flag is set as it
+     *  opens, so it never auto-appears again. Closing it proceeds
+     *  into the decline via onTutorialClose. */
+    requestEnterDecline() {
+      if (this.pendingDecline && this.pendingDecline.toAge === 30 && !this.shop.tutorialSeen) {
+        this.shop.tutorialSeen = true;
+        this.saveShop();
+        this.tutorialBeforeDecline = true;
+        audio.playSfx("click");
+        this.ui.setState({ modal: "tutorial" });
+        return;
+      }
+      this.enterDecline();
+    }
+    /** Full player-data reset (settings, behind a confirmation):
+     *  wipe every stored key, reset all in-memory state to fresh
+     *  defaults, and land on the title screen. */
+    async resetAll() {
+      await resetAllPlayerData();
+      this.stopSpinTimers();
+      setTouchControls(null);
+      this.records = { bestScore: 0, clears: 0, totalRebirths: 0 };
+      this.rebirths = 0;
+      this.frontierStage = 0;
+      this.shop = { coins: 0, herbs: 0, powerPotions: 0, tutorialSeen: false };
+      this.equipment = { weapon: null, armor: null };
+      this.currentHero = createNewbornHero(0);
+      this.generation = 1;
+      this.peakStats = null;
+      this.batchSummary = null;
+      this.pendingGrowthRoll = null;
+      this.pendingDecline = null;
+      this.pendingDeclineRoll = null;
+      this.declineSpinning = false;
+      this.agingNext = false;
+      this.tutorialBeforeDecline = false;
+      this.bgmOn = true;
+      this.sfxOn = true;
+      this.cutinOn = true;
+      audio.setBgmMuted(false);
+      audio.setSfxMuted(false);
+      this.screen = "title";
+      this.paused = false;
+      if (this.phaserGame.scene.isActive("ActionScene")) {
+        this.phaserGame.scene.stop("ActionScene");
+      }
+      if (!this.phaserGame.scene.isActive("RaisingScene")) {
+        this.phaserGame.scene.start("RaisingScene");
+      }
+      this.getRaisingScene()?.setHeroAge(START_AGE);
+      audio.playBgm("none");
+      this.pushShopState();
+      this.ui.setState({
+        screen: "title",
+        hero: this.currentHero,
+        records: this.records,
+        frontierStage: 0,
+        bgmOn: true,
+        sfxOn: true,
+        cutinOn: true,
+        generation: 1,
+        peakStats: null,
+        paused: false,
+        modal: "none",
+        agingNext: false,
+        declineDone: false,
+        lastGachaText: "",
+        battleGained: []
+      });
+      this.ui.showToast("\u5168\u3066\u306E\u30C7\u30FC\u30BF\u3092\u524A\u9664\u3057\u307E\u3057\u305F");
     }
     /** Snapshot the hero's stats the moment they reach the age-20 peak. */
     notePeakReached(hero) {
@@ -6061,11 +6641,13 @@
         this.rebirths += 1;
         this.records.totalRebirths = Math.max(this.records.totalRebirths, this.rebirths);
         void saveRecords(this.records);
-        audio.playSfx("reroll", 0.55);
+        audio.playSfx("roll_lucky", 0.55);
       } else {
         audio.playSfx("click");
       }
       this.currentHero = createNewbornHero(this.rebirths);
+      this.equipment = { weapon: null, armor: null };
+      this.tutorialBeforeDecline = false;
       this.screen = "raising";
       this.paused = false;
       this.clearsThisRun = 0;
@@ -6086,6 +6668,7 @@
       }
       this.getRaisingScene()?.setHeroAge(START_AGE);
       audio.playBgm("raising");
+      this.pushShopState();
       this.ui.setState({
         screen: "raising",
         hero: this.currentHero,
@@ -6098,7 +6681,9 @@
         generation: this.generation,
         peakStats: null,
         agingNext: false,
-        declineDone: false
+        declineDone: false,
+        battleGained: [],
+        lastGachaText: ""
       });
     }
     spinOnce() {
@@ -6243,6 +6828,7 @@
       this.screen = "playing";
       this.paused = false;
       this.lastScore = 0;
+      this.abilitiesAtBattleStart = [...hero.abilities];
       const pickedStage = this.stageForCurrentAge(hero);
       this.currentStage = Math.max(1, Math.min(MAX_STAGE, pickedStage));
       this.nextHero = null;
@@ -6258,6 +6844,12 @@
         speed: this.speed,
         difficulty: this.difficulty,
         cutin: this.cutinOn,
+        // Round 14: the current hero's equipment bonuses (battle-local).
+        equip: {
+          atk: this.equipment.weapon?.atk ?? 0,
+          def: this.equipment.armor?.def ?? 0,
+          hp: this.equipment.armor?.hp ?? 0
+        },
         callbacks: {
           onHudUpdate: (st, activeHero) => {
             this.lastScore = st.score;
@@ -6299,6 +6891,9 @@
               this.pendingDecline = { fromAge: activeHero.age, toAge: this.nextAge };
               this.nextHero = null;
             }
+            this.shop.coins += st.coins;
+            this.saveShop();
+            const gainedNames = activeHero.abilities.filter((a) => !this.abilitiesAtBattleStart.includes(a)).map((a) => ABILITIES[a].name);
             this.ui.setState({
               screen: "clear",
               hero: activeHero,
@@ -6311,7 +6906,9 @@
               agingNext: this.agingNext,
               difficulty: this.difficulty,
               generation: this.generation,
-              peakStats: this.peakStats
+              peakStats: this.peakStats,
+              walletCoins: this.shop.coins,
+              battleGained: gainedNames
             });
           },
           onGameOver: (st, activeHero) => {
@@ -6325,6 +6922,8 @@
               totalRebirths: Math.max(this.records.totalRebirths, this.rebirths)
             };
             void saveRecords(this.records);
+            this.shop.coins += st.coins;
+            this.saveShop();
             this.ui.setState({
               screen: "gameover",
               hero: activeHero,
@@ -6334,7 +6933,9 @@
               currentStage: this.currentStage,
               difficulty: this.difficulty,
               generation: this.generation,
-              peakStats: this.peakStats
+              peakStats: this.peakStats,
+              walletCoins: this.shop.coins,
+              battleGained: []
             });
           }
         }
@@ -6357,33 +6958,6 @@
       this.paused = !this.paused;
       this.getActionScene()?.setPaused(this.paused);
       this.ui.setState({ paused: this.paused });
-    }
-    returnToTitle() {
-      audio.playSfx("click");
-      this.stopSpinTimers();
-      setTouchControls(null);
-      this.screen = "title";
-      this.paused = false;
-      this.pendingDecline = null;
-      this.pendingDeclineRoll = null;
-      this.declineSpinning = false;
-      this.agingNext = false;
-      if (this.phaserGame.scene.isActive("ActionScene")) {
-        this.phaserGame.scene.stop("ActionScene");
-      }
-      if (!this.phaserGame.scene.isActive("RaisingScene")) {
-        this.phaserGame.scene.start("RaisingScene");
-      }
-      this.getRaisingScene()?.setHeroAge(START_AGE);
-      audio.playBgm("none");
-      this.ui.setState({
-        screen: "title",
-        paused: false,
-        modal: "none",
-        agingNext: false,
-        declineDone: false,
-        frontierStage: this.frontierStage
-      });
     }
     // ---- In-game RL training entry (round 6) ----
     // Starts a REAL ActionScene battle driven externally: the harness
@@ -6441,6 +7015,15 @@
             // Round 11: the hero's progression (how many of the nine
             // age-fixed bosses he has beaten) — used by the flow test.
             bossesBeaten: bossesBeatenOf(controller.currentHero),
+            // Round 14: shop state for flow verification.
+            shop: {
+              coins: controller.shop.coins,
+              herbs: controller.shop.herbs,
+              powerPotions: controller.shop.powerPotions,
+              tutorialSeen: controller.shop.tutorialSeen,
+              weapon: controller.equipment.weapon?.name ?? null,
+              armor: controller.equipment.armor?.name ?? null
+            },
             player: {
               x: dbg?.x ?? 0,
               y: dbg?.y ?? 0,
