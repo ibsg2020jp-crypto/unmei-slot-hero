@@ -325,7 +325,7 @@
     const clean = {
       id: String(r.id),
       name: typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 18) : "\u540D\u3082\u306A\u304D\u82F1\u96C4",
-      age: typeof r.age === "number" && Number.isFinite(r.age) ? Math.min(100, Math.max(9, Math.round(r.age))) : 20,
+      age: typeof r.age === "number" && Number.isFinite(r.age) ? Math.min(100, Math.max(12, Math.round(r.age))) : 20,
       stats: {
         hp: num(st.hp, 60),
         atk: num(st.atk, 20),
@@ -440,12 +440,19 @@
   }
   function installScaleRecovery(game) {
     let timer = null;
+    let lastW = window.innerWidth;
+    let lastH = window.innerHeight;
     const recover = () => {
       if (timer !== null) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = null;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        if (w === lastW && h === lastH) return;
+        lastW = w;
+        lastH = h;
         try {
-          game.scale.resize(window.innerWidth, window.innerHeight);
+          game.scale.resize(w, h);
           game.scale.refresh();
         } catch {
         }
@@ -453,7 +460,6 @@
     };
     window.addEventListener("resize", recover);
     window.addEventListener("orientationchange", recover);
-    window.addEventListener("focus", recover);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) recover();
     });
@@ -808,7 +814,7 @@
     constructor() {
       super("RaisingScene");
       this.elapsedSec = 0;
-      this.currentAge = 9;
+      this.currentAge = 12;
     }
     setTickCallback(cb) {
       this.onTickCallback = cb;
@@ -859,24 +865,18 @@
     }
     updateHeroVisual(age) {
       if (!this.heroSprite) return;
-      if (age <= 5) {
-        this.heroSprite.stop();
-        this.heroSprite.setTexture("hero_baby");
-        this.heroSprite.setScale(0.42);
-      } else if (age <= 10) {
+      if (age <= 13) {
         this.heroSprite.stop();
         this.heroSprite.setTexture("hero_child");
         this.heroSprite.setScale(0.46);
+      } else if (age >= 15) {
+        this.heroSprite.setTexture("hero_teen_walk");
+        this.heroSprite.setScale(0.38);
+        this.heroSprite.play("hero_walk", true);
       } else {
-        if (age >= 15) {
-          this.heroSprite.setTexture("hero_teen_walk");
-          this.heroSprite.setScale(0.38);
-          this.heroSprite.play("hero_walk", true);
-        } else {
-          this.heroSprite.stop();
-          this.heroSprite.setTexture("hero_teen");
-          this.heroSprite.setScale(0.36);
-        }
+        this.heroSprite.stop();
+        this.heroSprite.setTexture("hero_teen");
+        this.heroSprite.setScale(0.36);
       }
     }
     celebrateRoll(tier) {
@@ -1011,21 +1011,20 @@
     "\u661F\u306E\u5B50",
     "\u8987\u8005"
   ];
-  var AGE_LADDER = [17, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  var AGE_LADDER = [20, 30, 40, 50, 60, 70, 80, 90, 100];
   var MAX_STAGE = 9;
-  var PEAK_AGE = 17;
-  var START_AGE = 9;
+  var PEAK_AGE = 20;
+  var START_AGE = 12;
   function agingMultiplier(age) {
-    if (age <= 17) return { stats: 1, luck: 1 };
-    if (age <= 20) return { stats: 0.97, luck: 0.99 };
-    if (age <= 30) return { stats: 0.92, luck: 0.97 };
-    if (age <= 40) return { stats: 0.85, luck: 0.95 };
-    if (age <= 50) return { stats: 0.76, luck: 0.92 };
-    if (age <= 60) return { stats: 0.65, luck: 0.9 };
-    if (age <= 70) return { stats: 0.52, luck: 0.88 };
-    if (age <= 80) return { stats: 0.4, luck: 0.86 };
-    if (age <= 90) return { stats: 0.31, luck: 0.84 };
-    return { stats: 0.2328, luck: 0.82 };
+    if (age <= 20) return { stats: 1, luck: 1 };
+    if (age <= 30) return { stats: 0.9485, luck: 0.9798 };
+    if (age <= 40) return { stats: 0.8763, luck: 0.9596 };
+    if (age <= 50) return { stats: 0.7835, luck: 0.9293 };
+    if (age <= 60) return { stats: 0.6701, luck: 0.9091 };
+    if (age <= 70) return { stats: 0.5361, luck: 0.8889 };
+    if (age <= 80) return { stats: 0.4124, luck: 0.8687 };
+    if (age <= 90) return { stats: 0.3196, luck: 0.8485 };
+    return { stats: 0.24, luck: 0.8283 };
   }
   function ageLadderIndex(age) {
     let idx = -1;
@@ -1454,18 +1453,17 @@
   }
   var DEF_RAY_RATIO = 0.34;
   function bossStageForAge(age) {
-    const idx = ageLadderIndex(age);
-    if (idx <= 0) return 0;
-    return Math.min(idx, MAX_STAGE);
+    if (age < AGE_LADDER[0]) return 0;
+    return Math.min(ageLadderIndex(age) + 1, MAX_STAGE);
   }
   function stageForAge(age) {
     return Math.max(1, bossStageForAge(age));
   }
   function enterBattleAge(hero) {
-    if (hero.age >= AGE_LADDER[1]) return hero;
+    if (hero.age >= AGE_LADDER[0]) return hero;
     return {
       ...hero,
-      age: AGE_LADDER[1],
+      age: AGE_LADDER[0],
       stats: { ...hero.stats },
       abilities: [...hero.abilities]
     };
@@ -2048,7 +2046,8 @@
         bossName: "",
         timeSec: 0,
         stage: 1,
-        speed: 1
+        speed: 1,
+        status: "fighting"
       };
       this.facing = 1;
       this.jumpsUsed = 0;
@@ -2176,6 +2175,17 @@
       this.cutinCharText = null;
       this.cutinMoveText = null;
     }
+    /** HUD payload: the runtime plus the LIVE battle phase, derived
+     *  from the scene's own flags at emit time — never a stored label
+     *  that can go stale (round 13: the HUD's 状態 line is fed from
+     *  here, so it reads 一時停止中 while paused and 戦闘終了 once the
+     *  battle is decided, instead of claiming オート進行中 forever). */
+    hudState() {
+      return {
+        ...this.runtime,
+        status: this.finished ? "finished" : this.paused ? "paused" : "fighting"
+      };
+    }
     init(data) {
       const fallbackHero = {
         id: "default_hero",
@@ -2243,7 +2253,8 @@
         bossName: bossDef.name,
         timeSec: 0,
         stage: this.stageIndex,
-        speed: this.speedMultiplier
+        speed: this.speedMultiplier,
+        status: "fighting"
       };
       this.facing = 1;
       this.jumpsUsed = 0;
@@ -2320,7 +2331,7 @@
       this.setupCollisions();
       this.setupCamera();
       this.buildCutin();
-      this.callbacks.onHudUpdate({ ...this.runtime }, this.hero);
+      this.callbacks.onHudUpdate(this.hudState(), this.hero);
       this.resizeHandler = () => this.updateCameraZoom();
       this.scale.on("resize", this.resizeHandler);
       this.events.once("shutdown", () => {
@@ -2842,7 +2853,7 @@
       this.runtime.score += bonus;
       this.runtime.progress = 1;
       spawnConfettiBurst(this, this.player.x, this.player.y - 60, 48, 40, 1);
-      this.callbacks.onHudUpdate({ ...this.runtime }, this.hero);
+      this.callbacks.onHudUpdate(this.hudState(), this.hero);
       this.time.delayedCall(650, () => {
         this.callbacks.onStageClear({ ...this.runtime }, this.hero);
       });
@@ -4066,7 +4077,7 @@
           obj.anims.timeScale = this.speedMultiplier;
         }
       }
-      this.callbacks.onHudUpdate({ ...this.runtime }, this.hero);
+      this.callbacks.onHudUpdate(this.hudState(), this.hero);
     }
     getSpeed() {
       return this.speedMultiplier;
@@ -4336,7 +4347,7 @@
       this.hudSyncTimer += dt;
       if (this.hudSyncTimer >= 0.08) {
         this.hudSyncTimer = 0;
-        this.callbacks.onHudUpdate({ ...this.runtime }, this.hero);
+        this.callbacks.onHudUpdate(this.hudState(), this.hero);
       }
     }
     // Boss readability overlays: keep the mode label glued above the
@@ -4678,6 +4689,10 @@
         this.spinDisplay = { ...ZERO_STATS };
         this.spinLocked = { hp: false, atk: false, def: false, spd: false, jmp: false, luck: false };
       }
+      if (partial.screen === "raising" && prevScreen !== "raising") {
+        this.spinDisplay = { ...ZERO_STATS };
+        this.spinLocked = { hp: false, atk: false, def: false, spd: false, jmp: false, luck: false };
+      }
       if (!this.spinning && this.lastRoll && !(this.screen === "decline" && !this.declineDone)) {
         this.spinDisplay = { ...this.lastRoll.values };
         for (const k of STAT_KEYS) this.spinLocked[k] = true;
@@ -4716,7 +4731,11 @@
       const bossText = document.getElementById("hud-boss-text");
       const coins = document.getElementById("hud-coins");
       const score = document.getElementById("hud-score");
+      const status = document.getElementById("hud-status");
       if (!hpFill || !hpText || !bossFill || !bossText || !coins || !score) return false;
+      if (status) {
+        status.textContent = `\u72B6\u614B\uFF1A ${this.paused || st.status === "paused" ? "\u4E00\u6642\u505C\u6B62\u4E2D" : st.status === "finished" ? "\u6226\u95D8\u7D42\u4E86" : "\u30AA\u30FC\u30C8\u9032\u884C\u4E2D"}`;
+      }
       const hpPct = Math.max(0, Math.min(100, Math.round(st.hp / Math.max(1, st.maxHp) * 100)));
       hpFill.style.width = `${hpPct}%`;
       hpText.textContent = `HP ${st.hp} / ${st.maxHp}`;
@@ -4940,10 +4959,23 @@
     declinePending() {
       return this.screen === "decline" && !this.spinning && !this.declineDone;
     }
+    // The growth cabinet before this hero's first spin: tiles are
+    // blank pending marks. spinDisplay is shared with the decline
+    // cabinet, and a fresh hero has no roll of his own yet — without
+    // this, leftover decline values (all negative) rendered on the
+    // growth slot (round 13 bug, user screenshot). Growth tiles must
+    // NEVER show a negative number: growth rolls are all positive, so
+    // a negative here is by construction somebody else's roll.
+    growthPending() {
+      return this.screen === "raising" && !this.spinning && !this.lastRoll;
+    }
+    tilesPending() {
+      return this.declinePending() || this.growthPending();
+    }
     cellHtml(key, label, color) {
       const v = this.spinDisplay[key];
       const locked = this.spinLocked[key];
-      const pending = this.declinePending();
+      const pending = this.tilesPending();
       const big = !pending && locked && this.isBigValue(key, v);
       const cls = [
         "slot-reel",
@@ -4968,7 +5000,7 @@
         if (!def) return;
         const valueEl = cell.querySelector(".cell-value");
         const v = this.spinDisplay[key];
-        if (valueEl) valueEl.textContent = this.declinePending() ? "\u2015" : this.fmtSpinValue(v);
+        if (valueEl) valueEl.textContent = this.tilesPending() ? "\u2015" : this.fmtSpinValue(v);
         const locked = this.spinLocked[key];
         cell.classList.toggle("spinning", this.spinning && !locked);
         const big = locked && this.isBigValue(key, v);
@@ -5031,7 +5063,7 @@
             \u904B\u547D\u30B9\u30ED\u30C3\u30C8\u82F1\u96C4\u4F1D
           </h1>
           <p style="margin:0 0 10px;font-size:clamp(13px,2.2vw,15px);font-weight:700;line-height:1.45;color:#5c371c;">
-            \u751F\u307E\u308C\u305F\u77AC\u9593\u306E<b>9\u6B73</b>\u304B\u3089<b>17\u6B73</b>\u307E\u3067\u6BCE\u5E74\u30B9\u30ED\u30C3\u30C8\u3067\u80FD\u529B\u30AC\u30C1\u30E3\u300217\u6B73\u304C<b>\u5168\u76DB\u671F</b>\u3002<br/>
+            \u751F\u307E\u308C\u305F\u77AC\u9593\u306E<b>12\u6B73</b>\u304B\u3089<b>20\u6B73</b>\u307E\u3067\u6BCE\u5E74\u30B9\u30ED\u30C3\u30C8\u3067\u80FD\u529B\u30AC\u30C1\u30E3\u300220\u6B73\u304C<b>\u5168\u76DB\u671F</b>\u3002<br/>
             \u305D\u306E\u5F8C\u306F\u30D0\u30C8\u30EB\u3092\u7D4C\u308B\u3054\u3068\u306B<b>\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8</b>\u304C\u56DE\u308A\u3001\u80FD\u529B\u306F\u4E0B\u304C\u3063\u3066\u3044\u304F\u3002<br/>
             \u3054\u304F\u7A00\u306B\u7279\u6B8A\u80FD\u529B\u304C\u767A\u73FE\u3059\u308B\u3002\u30A2\u30AF\u30B7\u30E7\u30F3\u306F<b>\u30AA\u30FC\u30C8\u9032\u884C</b>\u3001\u76F8\u624B\u306F\u5404\u5E74\u4EE3\u306E<b>\u30DC\u30B9</b>\u3002<br/>
             \u5012\u308C\u308B\u82F1\u96C4\u3082\u3044\u308B\u3002\u7269\u8A9E\u306F\u4E16\u4EE3\u4EA4\u4EE3\u30EA\u30EC\u30FC\u3067\u7D9A\u3044\u3066\u3044\u304F\u2014\u2014100\u6B73\u307E\u3067\u898B\u5C4A\u3051\u3088\u3046\u3002
@@ -5039,7 +5071,7 @@
           ${recHtml}
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
             <button id="btn-start-raising" data-start="true" aria-label="Start" class="btn-game btn-primary" style="font-size:clamp(16px,2.6vw,19px);padding:12px 20px;">
-              \u5192\u967A\u3092\u306F\u3058\u3081\u308B\uFF089\u6B73\u304B\u3089\uFF09
+              \u5192\u967A\u3092\u306F\u3058\u3081\u308B\uFF0812\u6B73\u304B\u3089\uFF09
             </button>
             <button id="btn-open-saves" class="btn-game btn-blue" style="font-size:clamp(14px,2.2vw,16px);padding:10px 18px;">
               \u4FDD\u5B58\u3057\u305F\u82F1\u96C4\u3067\u51FA\u6483\uFF08${this.savedHeroes.length}\u4EBA\uFF09
@@ -5107,23 +5139,47 @@
         </div>
       </div>`;
     }
+    // Compact stat strip for the raising screen (round 13): the big
+    // hero card (name block + six stat bars + ability panel) is gone
+    // from this screen — the user wants raising to be age + slot +
+    // spin button + the hero's essentials only, because the phone
+    // screen was too crowded to read. The stats themselves stay, as
+    // bare numbers in one or two small lines: no bars, no panel, no
+    // decoration. (Full detail lives on the results screen; the
+    // decline screen keeps its card, where the losses are the point.)
+    raisingStatsHtml(deltas) {
+      const h = this.hero;
+      if (!h) return "";
+      const cells = STAT_CELL_DEFS.map((d) => {
+        const v = h.stats[d.key];
+        const dv = deltas ? deltas[d.key] : 0;
+        const dHtml = dv !== 0 ? `<span style="color:${dv > 0 ? "#d62839" : "#2563eb"};font-size:11px;"> ${dv > 0 ? `+${dv}` : dv}</span>` : "";
+        return `<span style="white-space:nowrap;">${d.label} <b>${v}</b>${dHtml}</span>`;
+      }).join('<span style="opacity:0.45;"> / </span>');
+      const abilityHtml = h.abilities.length > 0 ? `<div>\u80FD\u529B\uFF1A ${h.abilities.map((id) => this.esc(ABILITIES[id].name)).join("\u3001")}</div>` : "";
+      return `
+      <div style="background:rgba(255,248,231,0.92);border-radius:10px;padding:5px 10px;font-size:12px;font-weight:700;color:#4b2b14;line-height:1.65;text-align:center;">
+        <div>${this.esc(h.name)}\uFF08\u30E9\u30F3\u30AF ${h.grade}\uFF09</div>
+        <div>${cells}</div>
+        ${abilityHtml}
+      </div>`;
+    }
     renderRaising() {
       const h = this.hero;
       if (!h) return "";
       const isDone = h.age >= PEAK_AGE;
-      const stageName = h.age <= 11 ? "\u5C11\u5E74\u671F" : h.age <= 14 ? "\u6210\u9577\u671F" : isDone ? "\u5168\u76DB\u671F" : "\u9752\u5E74\u671F";
       const bannerClass = this.lastRoll?.newAbility ? "background:linear-gradient(90deg,#f0abfc,#facc15);color:#4b2b14;" : this.lastRoll?.tier === "jackpot" ? "background:linear-gradient(90deg,#ffd84d,#ff9f1c);color:#4b2b14;" : this.lastRoll?.tier === "lucky" ? "background:linear-gradient(90deg,#fde047,#a3e635);color:#4b2b14;" : "background:#fff3d6;color:#5c371c;";
-      const bannerText = this.spinning ? "\u904B\u547D\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026" : this.lastRoll ? this.lastRoll.headline : "\u82F1\u96C4\u304C\u8A95\u751F\u3057\u305F\u3002\u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3057\u30661\u6B73\u305A\u3064\u6210\u9577\u3057\u3088\u3046";
+      const bannerText = this.spinning ? "\u904B\u547D\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026" : this.lastRoll ? this.lastRoll.headline : "\u82F1\u96C4\u304C\u8A95\u751F\u3057\u305F\u3002\u305D\u306E\u5E74\u306E\u6210\u9577\u3092\u30AC\u30C1\u30E3\u308D\u3046";
       const deltas = this.lastRoll && !this.spinning ? this.lastRoll.statDeltas : null;
       const bs = this.batchSummary;
-      const batchHtml = bs && isDone ? `<div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:12px;padding:7px 10px;margin-top:8px;font-size:12.5px;font-weight:800;color:#5c371c;line-height:1.55;">
-             <span style="color:#d62839;">17\u6B73\u307E\u3067\u306E\u6210\u9577\u307E\u3068\u3081\uFF08${bs.years}\u5E74\u5206\uFF09</span><br/>
+      const batchHtml = bs && isDone ? `<div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:12px;padding:7px 10px;margin-top:8px;font-size:12.5px;font-weight:800;color:#5c371c;line-height:1.55;overflow-wrap:anywhere;">
+             <span style="color:#d62839;">20\u6B73\u307E\u3067\u306E\u6210\u9577\u307E\u3068\u3081\uFF08${bs.years}\u5E74\u5206\uFF09</span><br/>
              \u4F53\u529B +${bs.statGains.hp} / \u653B\u6483 +${bs.statGains.atk} / \u9632\u5FA1 +${bs.statGains.def} / \u7D20\u65E9\u3055 +${bs.statGains.spd} / \u30B8\u30E3\u30F3\u30D7 +${bs.statGains.jmp} / \u904B +${bs.statGains.luck}<br/>
              \u5F53\u305F\u308A ${bs.luckyCount}\u56DE \u30FB \u5927\u5F53\u305F\u308A ${bs.jackpotCount}\u56DE${bs.abilitiesGained.length > 0 ? ` \u30FB \u767A\u73FE\uFF1A ${bs.abilitiesGained.map((id) => this.esc(ABILITIES[id].name)).join("\u3001")}` : ""}
            </div>` : "";
       const controlsHtml = isDone ? `
         <div style="display:grid;grid-template-columns:1fr;gap:8px;">
-          <button id="btn-go-action" class="btn-game btn-green" style="font-size:17px;padding:10px;">
+          <button id="btn-go-action" class="btn-game btn-green" style="font-size:17px;padding:10px;white-space:normal;line-height:1.35;">
             \u30A2\u30AF\u30B7\u30E7\u30F3\u3078\u51FA\u6483\uFF0820\u6B73\u30FB${this.esc(bossForStage(1).name)}\u6226\u3078\uFF09
           </button>
           <button id="btn-save-hero" class="btn-game btn-gold" style="font-size:13.5px;">
@@ -5133,26 +5189,17 @@
         ${batchHtml}` : `
         <div style="display:grid;grid-template-columns:1fr;gap:8px;">
           <button id="btn-spin" class="btn-game btn-primary" style="font-size:17px;padding:10px;" ${this.spinning || this.autoSpinning ? "disabled" : ""}>
-            \u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3059\uFF08\u6B21: ${h.age + 1}\u6B73\uFF09
+            \u305D\u306E\u5E74\u306E\u6210\u9577\u3092\u30AC\u30C1\u30E3\u308D\u3046
           </button>
-          <div style="font-size:11.5px;font-weight:700;color:#ffe9c9;text-align:center;">
-            \u9AD8\u901F\u80B2\u6210\u30FB\u4E00\u6C17\u306B17\u6B73\u30FB\u30EA\u30BB\u30DE\u30E9\u306F\u53F3\u4E0A\u306E\u300C\u8A2D\u5B9A\u300D\u304B\u3089
-          </div>
         </div>`;
       return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="story-badge" style="font-size:14px;">\u5E74\u9F62\uFF1A ${h.age}\u6B73 / 17\u6B73\uFF08${stageName}\uFF09</span>
-          <span class="story-badge" style="font-size:12.5px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u8EE2\u751F ${h.rebirths}\u56DE</span>
-        </div>
-        <div style="display:flex;gap:8px;">
-          <button id="btn-open-saves" class="btn-game btn-blue btn-sm">\u4FDD\u5B58\u6E08\u307F(${this.savedHeroes.length})</button>
-          <button id="btn-settings" class="btn-game btn-slate btn-sm">\u8A2D\u5B9A</button>
-        </div>
+        <span class="story-badge" style="font-size:14px;">\u5E74\u9F62\uFF1A ${h.age}\u6B73</span>
+        <button id="btn-settings" class="btn-game btn-slate btn-sm">\u8A2D\u5B9A</button>
       </div>
 
-      <div style="display:flex;align-items:center;justify-content:flex-end;flex:1;padding:4px 0;">
-        <div class="raising-grid" style="display:grid;grid-template-columns:minmax(265px,360px) minmax(255px,330px);gap:10px;width:min(710px,100%);align-items:start;">
+      <div style="display:flex;align-items:center;justify-content:center;flex:1;padding:4px 0;">
+        <div class="raising-grid" style="display:grid;grid-template-columns:minmax(265px,360px);gap:8px;width:min(360px,100%);align-items:start;">
           <!-- Slot Machine -->
           <div class="slot-cabinet">
             <div style="text-align:center;color:#fff8e7;font-weight:900;font-size:15px;text-shadow:0 2px 0 #4b2b14;margin-bottom:6px;">
@@ -5166,16 +5213,12 @@
             ${controlsHtml}
           </div>
 
-          <!-- Hero Status Card -->
-          ${this.heroCardHtml(deltas)}
+          <!-- Hero essentials: compact numeric stats, no card -->
+          ${this.raisingStatsHtml(deltas)}
         </div>
       </div>
 
-      <div class="raising-hint" style="display:flex;justify-content:flex-start;">
-        <span class="story-badge" style="font-size:11.5px;background:rgba(255,248,231,0.95);padding:3px 10px;">
-          Space\u30AD\u30FC\u3067\u3082\u56DE\u8EE2\u3067\u304D\u307E\u3059\u3002\u6C17\u306B\u5165\u3089\u306A\u3051\u308C\u3070\u8A2D\u5B9A\u304B\u3089\u4F55\u5EA6\u3067\u3082\u30EA\u30BB\u30DE\u30E9\u3067\u304D\u307E\u3059
-        </span>
-      </div>
+      <div></div>
     `;
     }
     renderDecline() {
@@ -5247,11 +5290,11 @@
           <div class="story-panel modal-card" style="max-width:380px;text-align:center;">
             <h2 style="margin:0;font-size:24px;">\u4E00\u6642\u505C\u6B62</h2>
             <div style="font-size:13px;font-weight:700;color:#5c371c;line-height:1.5;">
-              \u30A2\u30AF\u30B7\u30E7\u30F3\u306F\u30AA\u30FC\u30C8\u9032\u884C\u4E2D\u3067\u3059\u3002<br/>
+              \u30A2\u30AF\u30B7\u30E7\u30F3\u306F\u4E00\u6642\u505C\u6B62\u4E2D\u3067\u3059\u3002<br/>
               \u500D\u901F: 1 / 2 / 3 \u30AD\u30FC\u3000\u30DD\u30FC\u30BA\u89E3\u9664: Esc
             </div>
             <button id="btn-resume" class="btn-game btn-green interactive">\u3064\u3065\u3051\u308B</button>
-            <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">9\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059</button>
+            <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">12\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059</button>
             <button id="btn-title" class="btn-game btn-slate interactive">\u30BF\u30A4\u30C8\u30EB\u3078</button>
           </div>
         </div>` : "";
@@ -5270,7 +5313,7 @@
           <div style="display:flex;flex-direction:column;gap:1px;font-size:12.5px;font-weight:800;color:#5c371c;margin-top:2px;">
             <div>\u30DC\u30B9\u6226\uFF1A ${st.stage} / 9</div>
             <div>\u5E74\u9F62\uFF1A ${h.age}\u6B73</div>
-            <div>\u72B6\u614B\uFF1A \u30AA\u30FC\u30C8\u9032\u884C\u4E2D</div>
+            <div id="hud-status">\u72B6\u614B\uFF1A ${this.paused || st.status === "paused" ? "\u4E00\u6642\u505C\u6B62\u4E2D" : st.status === "finished" ? "\u6226\u95D8\u7D42\u4E86" : "\u30AA\u30FC\u30C8\u9032\u884C\u4E2D"}</div>
           </div>
           <div class="stat-track" style="height:15px;margin:5px 0 4px;">
             <div id="hud-hp-fill" class="stat-fill instant" style="width:${hpPct}%;background:linear-gradient(90deg,#ef4444,#22c55e);"></div>
@@ -5309,7 +5352,7 @@
     // Everything that is not core play lives here: sound on/off (BGM /
     // SFX separately), the run's fate-rolled difficulty (display only —
     // it is decided when a hero's adventure begins, never chosen), and
-    // the raising support actions （リセマラ / 高速育成 / 一気に17歳）,
+    // the raising support actions （リセマラ / 高速育成 / 一気に20歳）,
     // shown enabled only where they make sense, with the reason written
     // out when they do not.
     renderSettingsModal() {
@@ -5320,7 +5363,7 @@
       const rerollEnabled = (inRaising || inDecline) && !busy;
       const rerollReason = rerollEnabled ? "" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
       const fastEnabled = inRaising && !!h && h.age < PEAK_AGE && !busy;
-      const fastReason = fastEnabled ? "" : inDecline ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093" : inRaising && h && h.age >= PEAK_AGE ? "17\u6B73\u306B\u5230\u9054\u6E08\u307F\u3067\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
+      const fastReason = fastEnabled ? "" : inDecline ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093" : inRaising && h && h.age >= PEAK_AGE ? "20\u6B73\u306B\u5230\u9054\u6E08\u307F\u3067\u3059" : busy ? "\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u306F\u4F7F\u3048\u307E\u305B\u3093" : this.screen === "title" ? "\u82F1\u96C4\u306E\u80B2\u6210\u4E2D\u3060\u3051\u4F7F\u3048\u307E\u305B\u3093" : "\u30D0\u30C8\u30EB\u4E2D\u30FB\u7D50\u679C\u753B\u9762\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093";
       const rowLabel = (t) => `<div style="font-size:12px;font-weight:900;color:#8c6239;">${t}</div>`;
       const reasonHtml = (r) => r ? `<div style="font-size:11.5px;font-weight:700;color:#a16207;">${r}</div>` : "";
       return `
@@ -5356,7 +5399,7 @@
               ${rowLabel("\u80B2\u6210\u306E\u88DC\u52A9\u64CD\u4F5C")}
               <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
                 <button id="btn-settings-autospin" class="btn-game btn-gold btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u9AD8\u901F\u80B2\u6210\uFF08\u81EA\u52D5\u3067\u56DE\u3057\u7D9A\u3051\u308B\uFF09</button>
-                <button id="btn-settings-skip" class="btn-game btn-blue btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u4E00\u6C17\u306B17\u6B73</button>
+                <button id="btn-settings-skip" class="btn-game btn-blue btn-sm interactive" ${fastEnabled ? "" : "disabled"}>\u4E00\u6C17\u306B20\u6B73</button>
                 ${reasonHtml(fastReason)}
                 <button id="btn-settings-reroll" class="btn-game btn-purple btn-sm interactive" ${rerollEnabled ? "" : "disabled"}>\u751F\u307E\u308C\u76F4\u3059\uFF08\u30EA\u30BB\u30DE\u30E9\uFF09\u2014 \u96E3\u6613\u5EA6\u3082\u5F15\u304D\u76F4\u3057</button>
                 ${reasonHtml(rerollReason)}
@@ -5398,7 +5441,7 @@
       const resultDetailHtml = `
       <div class="modal-scroll" style="max-height:36dvh;text-align:left;">
         <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;">
-          <div style="font-size:12px;font-weight:900;color:#8c6239;">\u6700\u7D42\u30B9\u30C6\u30FC\u30BF\u30B9\uFF08\u5168\u76DB\u671F\uFF1D17\u6B73\u3068\u306E\u6BD4\u8F03\uFF09</div>
+          <div style="font-size:12px;font-weight:900;color:#8c6239;">\u6700\u7D42\u30B9\u30C6\u30FC\u30BF\u30B9\uFF08\u5168\u76DB\u671F\uFF1D20\u6B73\u3068\u306E\u6BD4\u8F03\uFF09</div>
           ${statRows}
         </div>
         <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;">
@@ -5406,8 +5449,8 @@
           <div style="display:flex;flex-wrap:wrap;gap:5px;">${abilityResultHtml}</div>
         </div>
         <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;font-size:13px;font-weight:800;color:#5c371c;line-height:1.6;">
-          <div>\u4E16\u4EE3\uFF1A \u7B2C${this.generation}\u4E16\u4EE3 \uFF0F \u96E3\u6613\u5EA6\uFF1A \u8A2D\u5B9A${this.difficulty}</div>
-          <div>\u6700\u9AD8\u30B9\u30B3\u30A2\uFF1A ${this.records.bestScore} \uFF0F \u901A\u7B97\u30AF\u30EA\u30A2\uFF1A ${this.records.clears}\u56DE \uFF0F \u901A\u7B97\u8EE2\u751F\uFF1A ${this.records.totalRebirths}\u56DE</div>
+          <div>\u96E3\u6613\u5EA6\uFF1A \u8A2D\u5B9A${this.difficulty}</div>
+          <div>\u6700\u9AD8\u30B9\u30B3\u30A2\uFF1A ${this.records.bestScore} \uFF0F \u901A\u7B97\u30AF\u30EA\u30A2\uFF1A ${this.records.clears}\u56DE</div>
         </div>
       </div>`;
       return `
@@ -5438,7 +5481,7 @@
               \u82F1\u96C4\u3092\u30BB\u30FC\u30D6
             </button>
             <button id="btn-rebirth-from-action" class="btn-game btn-purple interactive">
-              9\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059
+              12\u6B73\u304B\u3089\u80B2\u3066\u76F4\u3059
             </button>
             <button id="btn-title" class="btn-game btn-slate interactive" style="grid-column:1 / -1;">
               \u30BF\u30A4\u30C8\u30EB\u3078\u3082\u3069\u308B
@@ -5450,7 +5493,7 @@
     }
     renderSavesModal() {
       const listHtml = this.savedHeroes.length === 0 ? `<div style="text-align:center;padding:24px;font-weight:700;color:#7d4822;">
-             \u307E\u3060\u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u304C\u3044\u307E\u305B\u3093\u3002<br/>17\u6B73\u307E\u3067\u80B2\u3066\u3066\u300C\u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6\u300D\u3067\u4FDD\u5B58\u3057\u3088\u3046\uFF01
+             \u307E\u3060\u4FDD\u5B58\u3055\u308C\u305F\u82F1\u96C4\u304C\u3044\u307E\u305B\u3093\u3002<br/>20\u6B73\u307E\u3067\u80B2\u3066\u3066\u300C\u3053\u306E\u82F1\u96C4\u3092\u30BB\u30FC\u30D6\u300D\u3067\u4FDD\u5B58\u3057\u3088\u3046\uFF01
            </div>` : this.savedHeroes.map(
         (sh) => `
               <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
@@ -5655,7 +5698,7 @@
       this.difficulty = 3;
       this.generation = 1;
       this.peakStats = null;
-      // age-17 (peak) snapshot for the result screen
+      // age-20 (peak) snapshot for the result screen
       this.bgmOn = true;
       this.sfxOn = true;
       this.batchSummary = null;
@@ -5869,7 +5912,7 @@
       this.difficulty = rollRandomDifficulty();
       void saveDifficulty(this.difficulty);
     }
-    /** Snapshot the hero's stats the moment they reach the age-17 peak. */
+    /** Snapshot the hero's stats the moment they reach the age-20 peak. */
     notePeakReached(hero) {
       if (hero.age >= PEAK_AGE && !this.peakStats) {
         this.peakStats = { ...hero.stats };
@@ -6117,9 +6160,9 @@
     // age the boss was fought at). The round-11 derivation from
     // bossesBeaten/age invented debts for saved heroes — a legacy
     // 20-year-old was "owed" a decline to 30 before his first fight.
-    // And the 17 -> 20 step is never a decline at all (defect 4):
-    // the hero enters 20 at full peak via enterBattleAge, so decline
-    // screens only ever show steps from 20 onward.
+    // And no decline ever runs before the first fight (round-12
+    // defect 4): since round 13 the peak IS 20, the age of the first
+    // fight, so decline screens only ever show steps from 20 onward.
     enterDecline() {
       if (!this.pendingDecline) return;
       audio.unlock();
@@ -6353,9 +6396,10 @@
       const hero = {
         id: "train-hero",
         name: "\u5B66\u7FD2\u7528",
-        // Round 11: stage k is fought at AGE_LADDER[k] (stage 1 at 20,
-        // stage 9 at 100) — the training hero's age follows the battle.
-        age: AGE_LADDER[stage],
+        // Round 11/13: stage k is fought at AGE_LADDER[k - 1] (stage 1
+        // at 20, stage 9 at 100) — the training hero's age follows the
+        // battle.
+        age: AGE_LADDER[stage - 1],
         stats: { ...spec.stats },
         abilities: [...spec.abilities ?? []],
         grade: "A",
