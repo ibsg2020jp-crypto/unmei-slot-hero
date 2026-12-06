@@ -1461,6 +1461,15 @@
   function stageForAge(age) {
     return Math.max(1, bossStageForAge(age));
   }
+  function enterBattleAge(hero) {
+    if (hero.age >= AGE_LADDER[1]) return hero;
+    return {
+      ...hero,
+      age: AGE_LADDER[1],
+      stats: { ...hero.stats },
+      abilities: [...hero.abilities]
+    };
+  }
   function bossesBeatenOf(hero) {
     if (typeof hero.bossesBeaten === "number" && Number.isFinite(hero.bossesBeaten)) {
       return Math.min(MAX_STAGE, Math.max(0, Math.floor(hero.bossesBeaten)));
@@ -4584,8 +4593,10 @@
       this.generation = 1;
       this.peakStats = null;
       this.modal = "none";
-      // Round 11: no stage selection any more. frontierStage below is a
-      // display record only (highest boss beaten across generations).
+      // Round 11/12: no stage selection any more, and the frontier is
+      // not displayed anywhere (round 12 removed its title/end-modal
+      // labels — they read as a stage challenge). frontierStage below
+      // is kept only as state plumbing for the stored record.
       this.draftName = "";
       this.toastText = "";
       this.toastTimer = null;
@@ -4676,6 +4687,9 @@
         this.screen,
         this.modal,
         this.paused,
+        this.bgmOn,
+        this.sfxOn,
+        this.cutinOn,
         this.actionState?.speed ?? 0,
         this.actionState?.stage ?? 0,
         this.hero?.id ?? "",
@@ -5006,10 +5020,6 @@
              <span class="story-badge" style="font-size:13px;">\u6700\u9AD8\u30B9\u30B3\u30A2 ${this.records.bestScore}</span>
              <span class="story-badge" style="font-size:13px;">\u30AF\u30EA\u30A2 ${this.records.clears}\u56DE</span>
            </div>` : "";
-      const frontierHtml = this.frontierStage > 0 ? `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:6px;">
-             <span class="story-badge" style="font-size:13px;background:linear-gradient(180deg,#e0f2fe,#7dd3fc);">\u5230\u9054\u8A18\u9332 ${this.frontierStage} / 9</span>
-             <span class="story-badge" style="font-size:13px;">\u51FA\u6483\u3059\u308B\u76F8\u624B\u306F\u82F1\u96C4\u306E\u5E74\u9F62\u3067\u6C7A\u307E\u308B</span>
-           </div>` : "";
       return `
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button id="btn-settings" class="btn-game btn-slate btn-sm">\u8A2D\u5B9A</button>
@@ -5027,7 +5037,6 @@
             \u5012\u308C\u308B\u82F1\u96C4\u3082\u3044\u308B\u3002\u7269\u8A9E\u306F\u4E16\u4EE3\u4EA4\u4EE3\u30EA\u30EC\u30FC\u3067\u7D9A\u3044\u3066\u3044\u304F\u2014\u2014100\u6B73\u307E\u3067\u898B\u5C4A\u3051\u3088\u3046\u3002
           </p>
           ${recHtml}
-          ${frontierHtml}
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
             <button id="btn-start-raising" data-start="true" aria-label="Start" class="btn-game btn-primary" style="font-size:clamp(16px,2.6vw,19px);padding:12px 20px;">
               \u5192\u967A\u3092\u306F\u3058\u3081\u308B\uFF089\u6B73\u304B\u3089\uFF09
@@ -5175,18 +5184,7 @@
       const bannerClass = this.lastRoll?.newAbility ? "background:linear-gradient(90deg,#f0abfc,#facc15);color:#4b2b14;" : "background:#e8ecf7;color:#33415e;";
       const bannerText = this.spinning ? "\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u56DE\u8EE2\u4E2D\u2026" : this.declineDone && this.lastRoll ? this.lastRoll.headline : "\u30D0\u30C8\u30EB\u3092\u7D42\u3048\u305F\u82F1\u96C4\u306B\u3001\u8870\u3048\u306E\u523B\u304C\u8A2A\u308C\u308B\u3002\u30B9\u30ED\u30C3\u30C8\u304C\u4E0B\u304C\u308A\u5E45\u3092\u6C7A\u3081\u308B";
       const deltas = this.lastRoll && !this.spinning && this.declineDone ? this.lastRoll.statDeltas : null;
-      const controlsHtml = this.declineDone ? this.declineMore ? `
-        <div style="display:grid;grid-template-columns:1fr;gap:8px;">
-          <button id="btn-decline-more" class="btn-game btn-purple" style="font-size:17px;padding:10px;">
-            \u8870\u3048\u306F\u307E\u3060\u7D9A\u304F\u2026\u6B21\u306E\u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3078\uFF08${nextAgeAfter(this.declineToAge)}\u6B73\u3078\uFF09
-          </button>
-          <div style="font-size:12px;font-weight:700;color:#e8ecf7;text-align:center;line-height:1.5;">
-            \u8870\u3048\u306F\u4E00\u5EA6\u306B\u307E\u3068\u3081\u3066\u306F\u6765\u306A\u3044\u30021\u30B9\u30C6\u30FC\u30B8\u9032\u3080\u3054\u3068\u306B\u30011\u3064\u305A\u3064\u6B73\u3092\u53D6\u308B
-          </div>
-          <button id="btn-title" class="btn-game btn-slate btn-sm">
-            \u30BF\u30A4\u30C8\u30EB\u3078\uFF08\u3053\u306E\u30E9\u30F3\u306F\u3053\u3053\u307E\u3067\uFF09
-          </button>
-        </div>` : `
+      const controlsHtml = this.declineDone ? `
         <div style="display:grid;grid-template-columns:1fr;gap:8px;">
           <button id="btn-decline-next" class="btn-game btn-green" style="font-size:17px;padding:10px;">
             ${this.declineToAge}\u6B73\u306E\u30DC\u30B9\u6226\u3078\u51FA\u6483
@@ -5383,8 +5381,7 @@
       const isClear = this.screen === "clear";
       const handoverHtml = !isClear ? `<div style="background:#eef2ff;border:3px solid #33415e;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:800;color:#33415e;line-height:1.55;">
            ${this.esc(h.name)}\u306F ${h.age}\u6B73\u3001\u30DC\u30B9\u6226 ${st.stage} \u3067\u5012\u308C\u305F\u3002<br/>
-           \u5230\u9054\u8A18\u9332\u306F\u6B21\u306E\u4E16\u4EE3\u3078\u53D7\u3051\u7D99\u304C\u308C\u307E\u3059\uFF08\u5230\u9054\u8A18\u9332 ${this.frontierStage} / 9\uFF09\u3002<br/>
-           \u6557\u5317\u306F\u7D42\u308F\u308A\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u6B21\u306E\u82F1\u96C4\u306F\u81EA\u5206\u306E\u5E74\u9F62\u306E\u30DC\u30B9\u6226\u304B\u3089\u51FA\u6483\u3057\u307E\u3059\u3002
+           \u6557\u5317\u306F\u7D42\u308F\u308A\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u6B21\u306E\u82F1\u96C4\u3082\u3001\u81EA\u5206\u306E\u5E74\u9F62\u3067\u6C7A\u307E\u308B\u30DC\u30B9\u6226\u304B\u3089\u51FA\u6483\u3057\u307E\u3059\u3002
          </div>` : "";
       const peak = this.peakStats;
       const statRows = STAT_CELL_DEFS.map((d) => {
@@ -5410,7 +5407,6 @@
         </div>
         <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:14px;padding:10px 12px;font-size:13px;font-weight:800;color:#5c371c;line-height:1.6;">
           <div>\u4E16\u4EE3\uFF1A \u7B2C${this.generation}\u4E16\u4EE3 \uFF0F \u96E3\u6613\u5EA6\uFF1A \u8A2D\u5B9A${this.difficulty}</div>
-          <div>\u5230\u9054\u8A18\u9332\uFF1A ${this.frontierStage} / 9\uFF08\u4E16\u4EE3\u4EA4\u4EE3\u30EA\u30EC\u30FC\u306E\u5230\u9054\u70B9\uFF09</div>
           <div>\u6700\u9AD8\u30B9\u30B3\u30A2\uFF1A ${this.records.bestScore} \uFF0F \u901A\u7B97\u30AF\u30EA\u30A2\uFF1A ${this.records.clears}\u56DE \uFF0F \u901A\u7B97\u8EE2\u751F\uFF1A ${this.records.totalRebirths}\u56DE</div>
         </div>
       </div>`;
@@ -5586,7 +5582,6 @@
       on("btn-to-decline", () => this.cb.onEnterDecline());
       on("btn-decline-spin", () => this.cb.onDeclineSpin());
       on("btn-decline-next", () => this.cb.onNextStage());
-      on("btn-decline-more", () => this.cb.onEnterDecline());
       this.root.querySelectorAll(".btn-speed").forEach((el) => {
         el.addEventListener("click", () => {
           const m = Number(el.dataset.speed ?? 1);
@@ -5640,15 +5635,17 @@
       this.reelFlickerSec = 0;
       // Local version: generational relay + aging
       // Round 11: the frontier is a RECORD only (highest boss beaten
-      // across generations, shown as 到達記録). It gates nothing.
+      // across generations). It gates nothing and, since round 12, it
+      // is not displayed as a challenge label either.
       this.frontierStage = 0;
       // highest stage cleared (0 = none yet)
-      // Round 11: progression lives on the HERO (HeroProfile.bossesBeaten
-      // — how many of the nine age-fixed bosses this hero has beaten).
-      // The opponent is fixed by age (20 -> boss 1, ..., 100 -> boss 9);
-      // there is no stage select and no replay, so no per-run cleared
-      // stage is tracked here any more. Legacy heroes without the field
-      // derive it from age (bossesBeatenOf).
+      // Round 11/12: the opponent is a PURE function of the hero's age
+      // (20 -> boss 1, ..., 100 -> boss 9) — see stageForCurrentAge.
+      // HeroProfile.bossesBeaten is kept up to date on clears as a
+      // record, but nothing reads it to pick an opponent or to gate a
+      // decline any more (round 11 derived both from it, and its
+      // age-derivation sent a legacy 20-year-old to boss 2 — the
+      // round-12 defect 2). There is no stage select and no replay.
       this.cutinOn = true;
       this.currentStage = 1;
       this.clearsThisRun = 0;
@@ -5706,8 +5703,7 @@
           this.currentHero = {
             ...hero,
             stats: { ...hero.stats },
-            abilities: [...hero.abilities],
-            bossesBeaten: bossesBeatenOf(hero)
+            abilities: [...hero.abilities]
           };
           this.clearsThisRun = 0;
           this.pendingDecline = null;
@@ -5879,19 +5875,16 @@
         this.peakStats = { ...hero.stats };
       }
     }
-    // Round 11: the ONLY sortie target. The next boss this hero has
-    // not beaten yet (bossesBeaten + 1, capped at the final boss), and
-    // the age at which it is fought (stage k at AGE_LADDER[k]).
-    // A hero who has beaten all nine is a legend — there is no next
-    // battle for him.
-    nextBossStage(hero) {
-      return Math.min(bossesBeatenOf(hero) + 1, MAX_STAGE);
-    }
-    battleAgeForNextBoss(hero) {
-      return AGE_LADDER[this.nextBossStage(hero)];
-    }
-    isLegendComplete(hero) {
-      return bossesBeatenOf(hero) >= MAX_STAGE;
+    // Round 12: the ONLY sortie target — a PURE function of the
+    // hero's current age: 20 -> boss 1 (スライムキング), 30 -> boss 2,
+    // ..., 100 -> boss 9 (魔騎士アーガス). Frontier, bossesBeaten and
+    // every other record are ignored here on purpose. Round 11 picked
+    // the opponent as bossesBeaten + 1, and bossesBeatenOf's legacy
+    // age-derivation read a 20-year-old who had beaten nothing as
+    // "1 boss beaten" — he was force-declined toward 30 and never
+    // fought the Slime King (defect 2, reproduced in the real build).
+    stageForCurrentAge(hero) {
+      return stageForAge(hero.age);
     }
     setSpeed(m) {
       this.speed = [1, 2, 3].includes(m) ? m : 1;
@@ -6118,33 +6111,16 @@
     // decline slot (all six stats lose value) before the next boss. ----
     // Round 9 (user): decline must NEVER fire in a batch. One boss
     // beaten owes exactly ONE ladder step (20 -> 30 -> ... -> 100).
-    // Round 11: the debt is derived from state — the rungs between
-    // the hero's current age and the age of his NEXT boss
-    // (bossesBeaten + 1) — not from a flag, so no path can drop it
-    // or merge it: owed steps are served one decline screen at a
-    // time until the age catches up. In practice the debt is always
-    // at most one rung (a hero only ever ages via the decline slot),
-    // but the derivation stays general for legacy saves.
-    declineStepsOwed() {
-      if (this.isLegendComplete(this.currentHero)) return 0;
-      const target = this.battleAgeForNextBoss(this.currentHero);
-      return Math.max(
-        0,
-        ageLadderIndex(target) - Math.max(0, ageLadderIndex(this.currentHero.age))
-      );
-    }
-    /** Arm the next single decline step if one is owed and none is
-     *  armed. The step target is always the next rung above the hero's
-     *  current age — never the cleared stage's ladder age directly. */
-    armPendingDecline() {
-      if (this.pendingDecline || this.declineStepsOwed() <= 0) return;
-      this.pendingDecline = {
-        fromAge: this.currentHero.age,
-        toAge: nextAgeAfter(this.currentHero.age)
-      };
-    }
+    // Round 12: the debt is NOT derived from any record. The only
+    // thing that arms a decline is a clear, in this session
+    // (onStageClear sets pendingDecline to the next rung above the
+    // age the boss was fought at). The round-11 derivation from
+    // bossesBeaten/age invented debts for saved heroes — a legacy
+    // 20-year-old was "owed" a decline to 30 before his first fight.
+    // And the 17 -> 20 step is never a decline at all (defect 4):
+    // the hero enters 20 at full peak via enterBattleAge, so decline
+    // screens only ever show steps from 20 onward.
     enterDecline() {
-      this.armPendingDecline();
       if (!this.pendingDecline) return;
       audio.unlock();
       audio.playSfx("click");
@@ -6203,25 +6179,20 @@
       const rs = this.getRaisingScene();
       rs?.setHeroAge(toAge);
       if (pending.result.newAbility) rs?.celebrateRoll("jackpot");
-      this.armPendingDecline();
-      const moreOwed = this.pendingDecline !== null;
       this.ui.setState({
         hero: this.currentHero,
         lastRoll: pending.result,
         spinning: false,
         declineDone: true,
-        declineMore: moreOwed
+        declineMore: false
       });
     }
-    launchAction(hero) {
+    launchAction(heroIn) {
       audio.unlock();
-      this.armPendingDecline();
+      const hero = enterBattleAge(heroIn);
+      this.currentHero = hero;
       if (this.pendingDecline) {
         this.enterDecline();
-        return;
-      }
-      if (this.isLegendComplete(hero)) {
-        this.ui.showToast("\u3053\u306E\u82F1\u96C4\u306F\u3059\u3067\u306B\u4F1D\u8AAC\u3092\u9054\u6210\u3057\u3066\u3044\u307E\u3059");
         return;
       }
       this.stopSpinTimers();
@@ -6229,7 +6200,7 @@
       this.screen = "playing";
       this.paused = false;
       this.lastScore = 0;
-      const pickedStage = this.nextBossStage(hero);
+      const pickedStage = this.stageForCurrentAge(hero);
       this.currentStage = Math.max(1, Math.min(MAX_STAGE, pickedStage));
       this.nextHero = null;
       this.legendClear = false;
