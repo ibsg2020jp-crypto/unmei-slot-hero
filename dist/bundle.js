@@ -493,7 +493,7 @@
     if (hpFrac <= 0.66) return 2;
     return 1;
   }
-  var W = (chase, swipe, charge, jumpSlam, barrage, counter, warp, summon) => ({ chase, swipe, charge, jumpSlam, barrage, counter, warp, summon });
+  var W = (chase, swipe, charge, jumpSlam, barrage, counter, warp, summon, poisonFog = 0) => ({ chase, swipe, charge, jumpSlam, barrage, counter, warp, summon, poisonFog });
   var BOSS_ARCHETYPES = {
     // Stage 1 — the heavy: slow, honest, enormous single hits.
     power: {
@@ -574,7 +574,7 @@
       id: "zoning",
       label: "\u30BE\u30FC\u30CB\u30F3\u30B0\u578B",
       reference: "\u5F3E\u5E55\u3068\u9593\u5408\u3044\u3067\u8FD1\u3065\u304B\u305B\u306A\u3044\u30AD\u30FC\u30D7\u30A2\u30A6\u30C8\u578B\u30DC\u30B9\uFF08\u5F3E\u5E55\u7CFB\u30FB\u9060\u8DDD\u96E2\u652F\u914D\u306E\u30DC\u30B9\u50CF\uFF09",
-      weights: W(12, 8, 8, 12, 42, 0, 0, 0),
+      weights: W(12, 8, 8, 12, 42, 0, 0, 0, 26),
       cooldownMul: 0.9,
       teleMul: 1.05,
       dmgMul: 1.06,
@@ -585,7 +585,7 @@
       interrupt: 0.8,
       counterMind: 0.2,
       finisher: 0.8,
-      unlocks: { slamFrom: 2, barrageFrom: 1 },
+      unlocks: { slamFrom: 2, barrageFrom: 1, fogFrom: 1 },
       totemMax: 0,
       warpCooldownSec: 999
     },
@@ -651,7 +651,7 @@
       id: "final",
       label: "\u8907\u5408\u578B\uFF08\u6700\u7D42\u30DC\u30B9\uFF09",
       reference: "\u6B74\u4EE3\u30DC\u30B9\u306E\u6280\u3092\u8907\u5408\u3059\u308B\u6700\u7D42\u30DC\u30B9\uFF08\u30B7\u30EA\u30FC\u30BA\u6700\u7D42\u76E4\u306E\u300C\u7DCF\u5408\u8A66\u9A13\u300D\u578B\u30DC\u30B9\u50CF\uFF09",
-      weights: W(16, 20, 20, 16, 16, 16, 14, 0),
+      weights: W(16, 20, 20, 16, 16, 16, 14, 0, 7),
       cooldownMul: 0.88,
       teleMul: 0.95,
       dmgMul: 1.12,
@@ -660,7 +660,7 @@
       interrupt: 1.2,
       counterMind: 1.4,
       finisher: 1.2,
-      unlocks: { slamFrom: 2, barrageFrom: 2, counterFrom: 2, warpFrom: 3 },
+      unlocks: { slamFrom: 2, barrageFrom: 2, counterFrom: 2, warpFrom: 3, fogFrom: 3 },
       totemMax: 0,
       warpCooldownSec: 6
     }
@@ -714,8 +714,46 @@
     if (arch.unlocks.counterFrom !== void 0 && phase >= arch.unlocks.counterFrom) out.push("counter");
     if (arch.unlocks.warpFrom !== void 0 && phase >= arch.unlocks.warpFrom) out.push("warp");
     if (arch.unlocks.summonFrom !== void 0 && phase >= arch.unlocks.summonFrom) out.push("summon");
+    if (arch.unlocks.fogFrom !== void 0 && phase >= arch.unlocks.fogFrom) out.push("poisonFog");
     return out;
   }
+  var POISON_FOG_DURATION_SEC = 12;
+  var POISON_FOG_RADIUS = 200;
+  var POISON_FOG_TICK_SEC = 0.5;
+  var POISON_FOG_TICK_FRAC = 75e-4;
+  function poisonFogMax(phase) {
+    return phase >= 3 ? 3 : 2;
+  }
+  var PROJECTILE_EDGE_MARGIN = 60;
+  var HERO_BOLT_CAP = 24;
+  var WAVE_CAP = 8;
+  var BOSS_BOLT_CAP = 48;
+  var CORNER_ESCAPE = {
+    heroEdgePx: 90,
+    bossNearPx: 260,
+    heroWindowSec: 2.5,
+    heroHitsNeeded: 2,
+    heroMaxUses: 2,
+    bossEdgePx: 120,
+    bossWindowSec: 3,
+    bossHitsNeeded: 4,
+    bossCooldownSec: 8
+  };
+  function heroCornered(heroX, bossX, arenaWidth = 1760) {
+    const e = CORNER_ESCAPE.heroEdgePx;
+    if (heroX > e && heroX < arenaWidth - e) return false;
+    if (Math.abs(bossX - heroX) > CORNER_ESCAPE.bossNearPx) return false;
+    return heroX <= arenaWidth / 2 ? bossX > heroX : bossX < heroX;
+  }
+  function bossCornered(bossX, arenaWidth = 1760) {
+    const e = CORNER_ESCAPE.bossEdgePx;
+    return bossX <= e || bossX >= arenaWidth - e;
+  }
+  function hitsInWindow(times, now, windowSec) {
+    return times.filter((t) => now - t <= windowSec);
+  }
+  var PATTERN_REPEAT_MUL = 0.12;
+  var PATTERN_REPEAT_MUL_CHASE = 0.5;
   function chooseBossAction(stageIndex, sit, rng = Math.random) {
     const arch = bossArchetype(stageIndex);
     const avail = bossPatternsFor(stageIndex, sit.phase);
@@ -727,7 +765,8 @@
       barrage: 0,
       counter: 0,
       warp: 0,
-      summon: 0
+      summon: 0,
+      poisonFog: 0
     };
     for (const p of avail) w[p] = arch.weights[p];
     const far = sit.distX > 560;
@@ -784,6 +823,16 @@
       else if (sit.totemsActive === 0) w.summon *= 1.5;
     }
     if (avail.includes("warp") && sit.sinceWarpSec < arch.warpCooldownSec) w.warp = 0;
+    if (avail.includes("poisonFog") && (sit.fogsActive ?? 0) >= poisonFogMax(sit.phase)) {
+      w.poisonFog = 0;
+    }
+    const recent = sit.recentPatterns ?? [];
+    if (recent.length >= 2) {
+      const last = recent[recent.length - 1];
+      if (last === recent[recent.length - 2] && w[last] > 0) {
+        w[last] *= last === "chase" ? PATTERN_REPEAT_MUL_CHASE : PATTERN_REPEAT_MUL;
+      }
+    }
     let total = 0;
     for (const p of avail) total += Math.max(0, w[p]);
     if (total <= 0) return "chase";
@@ -2280,6 +2329,30 @@
       // has been fighting and answers it — see bossSituation().
       this.behaviorLog = [];
       this.totemList = [];
+      // Round 19: poison fog field. The visual is a fixed pool of
+      // slots (poisonFogMax(3) = 3), each a cluster of translucent
+      // circles created ONCE in create() and only repositioned/shown —
+      // no create/destroy churn (the crash-avoidance rule). A slot's
+      // hazard is the circle of POISON_FOG_RADIUS around (x, fogBaseY).
+      this.fogSlots = [];
+      this.fogTickAcc = 0;
+      // Round 19: the boss brain's recent-pattern memory (repeat
+      // suppression input) — the last patterns CHOSEN, oldest first.
+      this.patternHistory = [];
+      // Round 19: corner-escape bookkeeping (see CORNER_ESCAPE in
+      // slotLogic). Hero side: hit timestamps while pinned + uses left.
+      // Boss side: hit timestamps while cornered + next allowed escape.
+      this.cornerHitTimes = [];
+      this.cornerEscapesUsed = 0;
+      this.heroEscapeT = 0;
+      // seconds of forced centre-ward dash left
+      this.heroEscapeDir = 1;
+      this.bossCornerHitTimes = [];
+      this.bossEscapeReadyAt = -99;
+      this.cornerEscapeCount = 0;
+      // hero escapes fired (debug/E2E)
+      this.bossEscapeCount = 0;
+      // boss escapes fired (debug/E2E)
       this.announcedMoves = /* @__PURE__ */ new Set();
       this.currentMeleeMove = "melee1";
       // Boss readability overlays (round 6, Titan Vanguard-inspired):
@@ -2520,6 +2593,17 @@
       this.disengageCount = 0;
       this.behaviorLog = [];
       this.totemList = [];
+      this.fogSlots = [];
+      this.fogTickAcc = 0;
+      this.patternHistory = [];
+      this.cornerHitTimes = [];
+      this.cornerEscapesUsed = 0;
+      this.heroEscapeT = 0;
+      this.heroEscapeDir = 1;
+      this.bossCornerHitTimes = [];
+      this.bossEscapeReadyAt = -99;
+      this.cornerEscapeCount = 0;
+      this.bossEscapeCount = 0;
       this.announcedMoves.clear();
       this.currentMeleeMove = "melee1";
       this.anchorPos = { x: 220, y: GROUND_Y - 12 };
@@ -2566,6 +2650,7 @@
       this.setupCollisions();
       this.setupCamera();
       this.buildCutin();
+      this.buildFogPool();
       this.callbacks.onHudUpdate(this.hudState(), this.hero);
       this.resizeHandler = () => this.updateCameraZoom();
       this.scale.on("resize", this.resizeHandler);
@@ -2686,6 +2771,8 @@
         lastWarpAt: -99,
         stanceStartedAt: -99,
         lastSummonAt: -99,
+        escapeDir: 1,
+        escapeWarpX: null,
         exposedUntil: -99
       };
       this.bossSprite = sprite;
@@ -2951,6 +3038,15 @@
       }
       boss.hurtTimer = 0.16;
       this.lastDamageAtSec = this.runtime.timeSec;
+      if (boss.hp > 0 && bossCornered(sprite.x, ARENA_WIDTH)) {
+        const now = this.runtime.timeSec;
+        this.bossCornerHitTimes.push(now);
+        this.bossCornerHitTimes = hitsInWindow(this.bossCornerHitTimes, now, CORNER_ESCAPE.bossWindowSec);
+        const interruptible = boss.state === "chase" || boss.state === "recover" || boss.state === "swipeTele" || boss.state === "chargeTele" || boss.state === "counterStance" || boss.state === "barrage" || boss.state === "summonCast" || boss.state === "fogCast";
+        if (interruptible && this.bossCornerHitTimes.length >= CORNER_ESCAPE.bossHitsNeeded && now >= this.bossEscapeReadyAt) {
+          this.triggerBossCornerEscape();
+        }
+      }
       this.hudSyncTimer = 0.08;
       this.runtime.bossHp = Math.max(0, boss.hp);
       this.runtime.progress = 1 - Math.max(0, boss.hp) / Math.max(1, boss.maxHp);
@@ -3041,15 +3137,17 @@
       this.triggerBattleClear();
     }
     hurtPlayer(damage, sourceX, opts) {
-      if (this.invulnTimer > 0 || this.finished) return;
-      if (this.lungeTimer > 0 && this.battleAbilities.includes("invincibleDash")) return;
+      const fog = opts?.fog === true;
+      if (!fog && this.invulnTimer > 0) return;
+      if (this.finished) return;
+      if (!fog && this.lungeTimer > 0 && this.battleAbilities.includes("invincibleDash")) return;
       if (opts?.contact && this.mods.contactMul < 1 && Math.random() < 1 - this.mods.contactMul) {
         this.spawnPopup(this.player.x, this.player.y - 90, "\u56DE\u907F\uFF01", "#7dd3fc");
         return;
       }
       const mitigation = Math.min(0.6, heroMitigation(this.battleStats) + this.mods.mitigationAdd);
       const scaled = damage * difficultyDef(this.difficulty).monsterDmgMul * bossArchetype(this.stageIndex).dmgMul * bossStageDmgScale(this.stageIndex);
-      const finalDmg = Math.max(4, Math.round(scaled * (1 - mitigation) * this.mods.takenMul));
+      const finalDmg = fog ? Math.max(1, Math.round(this.runtime.maxHp * POISON_FOG_TICK_FRAC)) : Math.max(4, Math.round(scaled * (1 - mitigation) * this.mods.takenMul));
       if (this.runtime.hp - finalDmg <= 0 && this.mods.reviveFrac > 0 && !this.reviveUsed) {
         this.reviveUsed = true;
         this.runtime.hp = Math.max(1, Math.round(this.runtime.maxHp * this.mods.reviveFrac));
@@ -3063,9 +3161,9 @@
         return;
       }
       this.runtime.hp = Math.max(0, this.runtime.hp - finalDmg);
-      this.invulnTimer = 1.05;
+      if (!fog) this.invulnTimer = 1.05;
       this.lastHurtAt = this.runtime.timeSec;
-      if (!this.disengaged && this.bossAlive()) {
+      if (!fog && !this.disengaged && this.bossAlive()) {
         this.disengaged = true;
         this.disengageStart = this.runtime.timeSec;
         this.disengageSawPattern = false;
@@ -3073,6 +3171,11 @@
       }
       this.lastDamageAtSec = this.runtime.timeSec;
       this.hudSyncTimer = 0.08;
+      if (fog) {
+        this.spawnPopup(this.player.x, this.player.y - 80, `-${finalDmg}`, "#84cc16");
+        if (this.runtime.hp <= 0) this.startDefeatSequence();
+        return;
+      }
       audio.playSfx("hurt", 0.6);
       this.spawnSparks(this.player.x, this.player.y - 50, 16734564, 5, 170);
       if (finalDmg >= this.runtime.maxHp * 0.12) {
@@ -3083,8 +3186,96 @@
       pBody.setVelocity(knockDir * 240, -300);
       this.spawnPopup(this.player.x, this.player.y - 80, `-${finalDmg}`, "#ff5964");
       this.cameras.main.shake(120, 6e-3);
+      if (this.runtime.hp > 0 && this.bossAlive() && this.bossSprite && heroCornered(this.player.x, this.bossSprite.x, ARENA_WIDTH)) {
+        const now = this.runtime.timeSec;
+        this.cornerHitTimes.push(now);
+        this.cornerHitTimes = hitsInWindow(this.cornerHitTimes, now, CORNER_ESCAPE.heroWindowSec);
+        if (this.cornerHitTimes.length >= CORNER_ESCAPE.heroHitsNeeded && this.cornerEscapesUsed < CORNER_ESCAPE.heroMaxUses) {
+          this.triggerHeroCornerEscape();
+        }
+      }
       if (this.runtime.hp <= 0) {
         this.startDefeatSequence();
+      }
+    }
+    // Round 19: 窮地脱出 — the hero is being farmed against the wall,
+    // so the game itself breaks the pin: 1s of invulnerability and a
+    // hard dash toward the arena centre (heroEscapeT drives the body
+    // in update(), above both the policy and manual input), while the
+    // boss is forced into a 1.2s recovery so the pressure actually
+    // releases instead of re-forming at the new position.
+    triggerHeroCornerEscape() {
+      this.cornerEscapesUsed += 1;
+      this.cornerEscapeCount += 1;
+      this.cornerHitTimes = [];
+      this.invulnTimer = Math.max(this.invulnTimer, 1);
+      this.heroEscapeDir = this.player.x < ARENA_WIDTH / 2 ? 1 : -1;
+      this.heroEscapeT = 0.45;
+      const pBody = this.player.body;
+      pBody.setVelocity(this.heroEscapeDir * 640, -280);
+      this.spawnPopup(this.player.x, this.player.y - 130, "\u7AAE\u5730\uFF01", "#7dd3fc", "24px");
+      audio.playSfx("dash", 0.5);
+      const boss = this.boss;
+      const sprite = this.bossSprite;
+      if (boss && sprite && sprite.active) {
+        boss.cooldown = Math.max(boss.cooldown, 1.2);
+        if (boss.state === "chase" || boss.state === "swipeTele" || boss.state === "chargeTele" || boss.state === "counterStance") {
+          if (boss.state === "counterStance") {
+            sprite.anims.resume();
+            sprite.setScale(boss.baseScale);
+          }
+          if (boss.state === "chargeTele") sprite.setScale(boss.baseScale);
+          sprite.clearTint().setTintMode(phaser_shim_default.TintModes.MULTIPLY);
+          sprite.setTint(boss.enraged ? 16752010 : boss.def.tint);
+          boss.state = "recover";
+          boss.stateT = 1.2;
+          sprite.body.setVelocityX(0);
+        }
+      }
+    }
+    // Round 19: the boss's own corner escape — symmetric with the
+    // hero's. Warp archetypes vanish and reappear a long step toward
+    // the centre; everyone else makes a fast dash for it. Either way
+    // the pin breaks and the fight re-forms in open field.
+    triggerBossCornerEscape() {
+      const boss = this.boss;
+      const sprite = this.bossSprite;
+      if (!boss || !sprite || !sprite.active) return;
+      const now = this.runtime.timeSec;
+      this.bossCornerHitTimes = [];
+      this.bossEscapeReadyAt = now + CORNER_ESCAPE.bossCooldownSec;
+      this.bossEscapeCount += 1;
+      const dirToCentre = sprite.x < ARENA_WIDTH / 2 ? 1 : -1;
+      boss.escapeDir = dirToCentre;
+      this.spawnPopup(
+        this.viewClampedX(sprite.x),
+        sprite.y - boss.centerOffY - 150,
+        "\u7AAE\u5730\uFF01",
+        "#fca5a5",
+        "22px"
+      );
+      audio.playSfx("dash", 0.45);
+      if (boss.state === "counterStance") {
+        sprite.anims.resume();
+        sprite.setScale(boss.baseScale);
+      }
+      if (boss.state === "chargeTele") sprite.setScale(boss.baseScale);
+      sprite.clearTint().setTintMode(phaser_shim_default.TintModes.MULTIPLY);
+      sprite.setTint(boss.enraged ? 16752010 : boss.def.tint);
+      const body = sprite.body;
+      const arch = bossArchetype(this.stageIndex);
+      if (arch.warpCooldownSec < 999) {
+        boss.escapeWarpX = phaser_shim_default.Math.Clamp(sprite.x + dirToCentre * 560, 120, ARENA_WIDTH - 120);
+        boss.state = "warpOut";
+        boss.stateT = 0.22;
+        body.setVelocity(0, 0);
+        body.enable = false;
+        this.tweens.add({ targets: sprite, alpha: 0.12, duration: 200 });
+        boss.lastWarpAt = now;
+      } else {
+        boss.state = "escapeDash";
+        boss.stateT = 0.5;
+        body.setVelocityX(dirToCentre * 1080);
       }
     }
     // Defeat presentation: the hero falls where he stands, the scene
@@ -3492,6 +3683,7 @@
         case "warpOut":
         case "warpIn":
         case "summonCast":
+        case "fogCast":
           return "special";
         default:
           return "none";
@@ -3530,7 +3722,9 @@
         heroHpFrac: this.runtime.hp / Math.max(1, this.runtime.maxHp),
         totemsActive: this.totemList.length,
         sinceWarpSec: now - boss.lastWarpAt,
-        sinceSummonSec: now - boss.lastSummonAt
+        sinceSummonSec: now - boss.lastSummonAt,
+        fogsActive: this.activeFogCount(),
+        recentPatterns: [...this.patternHistory]
       };
     }
     // Called whenever the hero STARTS an attack move. If the boss is
@@ -3673,6 +3867,9 @@
       } else if (boss.state === "barrage") {
         mode = "barrageMove";
       }
+      if (mode === "none" && this.fogAt(this.player.x)) {
+        mode = "fogOut";
+      }
       if (mode === "none" && this.disengaged && boss.state !== "recover") {
         mode = distX < ev.safeDist - 10 || prev === "flee" && distX < ev.safeDist + 25 ? "flee" : "holdOut";
       }
@@ -3768,6 +3965,16 @@
             audio.playSfx("jump", 0.3);
           }
           body.setVelocityX(away * maxRun * 0.4);
+          break;
+        }
+        case "fogOut": {
+          const fog = this.fogAt(this.player.x);
+          if (fog) {
+            const dirOut = this.player.x >= fog.x ? 1 : -1;
+            body.setVelocityX(dirOut * maxRun);
+          } else {
+            body.setVelocityX(away * maxRun * 0.6);
+          }
           break;
         }
         case "holdOut": {
@@ -4038,6 +4245,17 @@
         }
       }
     }
+    /** Round 19: projectiles have no time lifetime — they live
+     *  until they hit something or leave the arena (the update loop
+     *  sweeps them at the edge). The cap is the crash-avoidance
+     *  budget: at the cap the OLDEST live shot is retired first. */
+    enforceProjectileCap(group, cap) {
+      const actives = group.getChildren().filter((o) => o.active);
+      while (actives.length >= cap) {
+        const oldest = actives.shift();
+        oldest.destroy();
+      }
+    }
     fireProjectile() {
       const target = this.bossSprite;
       if (!target || !this.boss) return;
@@ -4045,6 +4263,7 @@
       this.projectileCd = 0.95;
       this.faceToward(target.x);
       audio.playSfx("attack", 0.35);
+      this.enforceProjectileCap(this.bolts, HERO_BOLT_CAP);
       const bolt = this.bolts.create(
         this.player.x + this.facing * 40,
         this.player.y - 56,
@@ -4057,9 +4276,6 @@
       const speed = 740;
       bBody.setVelocity(Math.cos(ang) * speed, Math.sin(ang) * speed);
       bolt.setData("trail", 0);
-      this.time.delayedCall(1400, () => {
-        if (bolt.active) bolt.destroy();
-      });
     }
     fireWave() {
       const target = this.bossSprite;
@@ -4068,6 +4284,7 @@
       this.waveCd = 3.5;
       this.faceToward(target.x);
       audio.playSfx("attack", 0.6);
+      this.enforceProjectileCap(this.waves, WAVE_CAP);
       const wave = this.waves.create(
         this.player.x + this.facing * 46,
         this.player.y - 48,
@@ -4081,9 +4298,6 @@
       if (this.boss && this.boss.hp / this.boss.maxHp <= 0.4) {
         this.announceMove("wave", "\u8CAB\u901A\u30BD\u30FC\u30C9\u6CE2\uFF01", "#facc15");
       }
-      this.time.delayedCall(700, () => {
-        if (wave.active) wave.destroy();
-      });
     }
     // ================= Boss pattern machine =================
     // The boss never just walks at the hero and never runs a fixed
@@ -4129,12 +4343,15 @@
       boss.cooldown -= dt;
       boss.stateT -= dt;
       this.updateTotems(dt);
+      this.updateFogs(dt);
       const restoreTint = () => {
         sprite.clearTint().setTintMode(phaser_shim_default.TintModes.MULTIPLY);
         sprite.setTint(boss.enraged ? 16752010 : boss.def.tint);
       };
       const startPattern = (pattern) => {
         this.aiStats.patterns[pattern] = (this.aiStats.patterns[pattern] ?? 0) + 1;
+        this.patternHistory.push(pattern);
+        if (this.patternHistory.length > 4) this.patternHistory.shift();
         boss.cooldown = (1.15 + Math.random() * 0.5) * bossCooldownMul(this.stageIndex, boss.phase) * (boss.enraged ? 0.65 : 1);
         const tele = arch.teleMul;
         switch (pattern) {
@@ -4225,6 +4442,19 @@
             boss.stateT = 0.55 * tele;
             body.setVelocity(0, 0);
             sprite.setTint(16777215);
+            break;
+          case "poisonFog":
+            boss.state = "fogCast";
+            boss.stateT = 0.5 * tele;
+            body.setVelocity(0, 0);
+            sprite.setTint(16777215);
+            this.spawnPopup(
+              this.viewClampedX(sprite.x),
+              sprite.y - boss.centerOffY - 150,
+              "\u6BD2\u9727\uFF01",
+              "#86efac",
+              "22px"
+            );
             break;
           default:
             boss.state = "chase";
@@ -4383,9 +4613,15 @@
         }
         case "warpOut": {
           if (boss.stateT <= 0) {
-            const side = Math.random() < 0.65 ? -this.facing : sprite.x >= this.player.x ? 1 : -1;
-            const gap = 250 + Math.random() * 170;
-            const nx = phaser_shim_default.Math.Clamp(this.player.x + side * gap, 80, ARENA_WIDTH - 80);
+            let nx;
+            if (boss.escapeWarpX !== null) {
+              nx = boss.escapeWarpX;
+              boss.escapeWarpX = null;
+            } else {
+              const side = Math.random() < 0.65 ? -this.facing : sprite.x >= this.player.x ? 1 : -1;
+              const gap = 250 + Math.random() * 170;
+              nx = phaser_shim_default.Math.Clamp(this.player.x + side * gap, 80, ARENA_WIDTH - 80);
+            }
             sprite.setPosition(nx, boss.kind === "bat" ? this.player.y - 190 : sprite.y);
             boss.lastWarpAt = this.runtime.timeSec;
             boss.state = "warpIn";
@@ -4418,11 +4654,139 @@
           }
           break;
         }
+        case "fogCast": {
+          body.setVelocity(0, 0);
+          if (boss.stateT <= 0) {
+            this.spawnFog(this.player.x);
+            boss.state = "recover";
+            boss.stateT = 0.4;
+            restoreTint();
+          }
+          break;
+        }
+        case "escapeDash": {
+          if (boss.kind === "bat") {
+            body.setVelocity(
+              boss.escapeDir * 950,
+              phaser_shim_default.Math.Clamp((this.player.y - 190 - sprite.y) * 2.4, -170, 170)
+            );
+          } else {
+            body.setVelocityX(boss.escapeDir * 1080);
+            if (Math.random() < 0.5) {
+              this.spawnSparks(sprite.x - boss.escapeDir * 40, GROUND_Y - 12, 14078929, 2, 90);
+            }
+          }
+          const blocked = boss.escapeDir > 0 && body.blocked.right || boss.escapeDir < 0 && body.blocked.left;
+          if (boss.stateT <= 0 || blocked) {
+            boss.state = "recover";
+            boss.stateT = 0.35;
+            body.setVelocityX(0);
+          }
+          break;
+        }
         case "recover": {
           if (boss.kind !== "bat") body.setVelocityX(body.velocity.x * 0.8);
           if (boss.stateT <= 0) boss.state = "chase";
           break;
         }
+      }
+    }
+    static {
+      // ---- Poison fog (round 19) ----
+      // The visual pool: poisonFogMax(3) slots x 5 translucent circles,
+      // created once here and only repositioned / shown / hidden after
+      // that (no per-cast create/destroy — the crash-avoidance rule).
+      // The hazard circle (POISON_FOG_RADIUS around the slot centre)
+      // roughly matches the union of the five puffs.
+      this.FOG_PUFFS = [
+        // [dx, dy, radius] relative to (slot.x, GROUND_Y - 30)
+        [0, 0, 148],
+        [-112, 12, 104],
+        [112, 10, 108],
+        [-56, -40, 84],
+        [62, -34, 88]
+      ];
+    }
+    buildFogPool() {
+      this.fogSlots = [];
+      for (let i = 0; i < poisonFogMax(3); i++) {
+        const circles = [];
+        for (let j = 0; j < _ActionScene.FOG_PUFFS.length; j++) {
+          const c = this.add.circle(0, 0, _ActionScene.FOG_PUFFS[j][2], j % 2 === 0 ? 6137906 : 4685606, 0.34).setDepth(9).setVisible(false);
+          circles.push(c);
+        }
+        this.fogSlots.push({ active: false, x: 0, ttl: 0, seed: i * 2.39 + 1, circles });
+      }
+    }
+    /** Seed a poison cloud at the hero's feet (the boss's aim point
+     *  when the cast completes). No-op when every slot is busy — the
+     *  brain's fog cap makes that a shouldn't-happen. */
+    spawnFog(atX) {
+      const slot = this.fogSlots.find((s) => !s.active);
+      if (!slot) return;
+      slot.active = true;
+      slot.x = phaser_shim_default.Math.Clamp(atX, POISON_FOG_RADIUS * 0.7, ARENA_WIDTH - POISON_FOG_RADIUS * 0.7);
+      slot.ttl = POISON_FOG_DURATION_SEC;
+      for (const c of slot.circles) c.setVisible(true);
+      this.positionFogSlot(slot, 0);
+      this.spawnSparks(slot.x, GROUND_Y - 40, 8702998, 8, 170);
+      audio.playSfx("enemy_pop", 0.45);
+    }
+    positionFogSlot(slot, now) {
+      const baseY = GROUND_Y - 30;
+      slot.circles.forEach((c, i) => {
+        const [dx, dy] = _ActionScene.FOG_PUFFS[i];
+        c.setPosition(
+          slot.x + dx + Math.sin(now * 0.7 + slot.seed + i * 1.31) * 9,
+          baseY + dy + Math.sin(now * 0.9 + slot.seed * 2 + i * 1.73) * 5
+        );
+      });
+    }
+    /** Is the point (hero chest height) inside any live cloud? */
+    fogAt(x) {
+      const cy = this.player.y - 55;
+      const fy = GROUND_Y - 30;
+      for (const s of this.fogSlots) {
+        if (!s.active) continue;
+        const dx = x - s.x;
+        const dy = cy - fy;
+        if (dx * dx + dy * dy < POISON_FOG_RADIUS * POISON_FOG_RADIUS) return s;
+      }
+      return null;
+    }
+    activeFogCount() {
+      return this.fogSlots.reduce((n, s) => n + (s.active ? 1 : 0), 0);
+    }
+    updateFogs(dt) {
+      let anyActive = false;
+      for (const s of this.fogSlots) {
+        if (!s.active) continue;
+        anyActive = true;
+        s.ttl -= dt;
+        if (s.ttl <= 0) {
+          s.active = false;
+          for (const c of s.circles) c.setVisible(false);
+          continue;
+        }
+        const fade = Math.min(1, (POISON_FOG_DURATION_SEC - s.ttl) / 0.5, s.ttl / 1);
+        s.circles.forEach((c, i) => {
+          c.setAlpha((0.3 + 0.08 * Math.sin(this.runtime.timeSec * 1.3 + s.seed + i)) * fade);
+        });
+        this.positionFogSlot(s, this.runtime.timeSec);
+      }
+      if (!anyActive || this.finished) {
+        this.fogTickAcc = 0;
+        return;
+      }
+      if (this.fogAt(this.player.x)) {
+        this.fogTickAcc += dt;
+        while (this.fogTickAcc >= POISON_FOG_TICK_SEC) {
+          this.fogTickAcc -= POISON_FOG_TICK_SEC;
+          this.hurtPlayer(0, this.player.x, { fog: true });
+          if (this.finished) break;
+        }
+      } else {
+        this.fogTickAcc = 0;
       }
     }
     // Summoned flame pillars: timed emitters that shell the hero from
@@ -4450,6 +4814,7 @@
     }
     fireBossBolt(x, y, dmg = BOSS_BOLT_DAMAGE) {
       audio.playSfx("attack", 0.35);
+      this.enforceProjectileCap(this.bossBolts, BOSS_BOLT_CAP);
       const bolt = this.bossBolts.create(x, y, "hero_bolt");
       bolt.setDepth(12).setScale(1.05).setTint(16281969);
       bolt.setData("dmg", dmg);
@@ -4457,9 +4822,6 @@
       const ang = Math.atan2(this.player.y - 55 - y, this.player.x - x);
       const speed = 440;
       bBody.setVelocity(Math.cos(ang) * speed, Math.sin(ang) * speed);
-      this.time.delayedCall(2200, () => {
-        if (bolt.active) bolt.destroy();
-      });
     }
     // ================= Manual input (autoPlay off) =================
     readManualInputs() {
@@ -4662,6 +5024,7 @@
       }
       if (this.lungeTimer > 0) this.lungeTimer = Math.max(0, this.lungeTimer - dt);
       if (this.stepBackTimer > 0) this.stepBackTimer = Math.max(0, this.stepBackTimer - dt);
+      if (this.heroEscapeT > 0) this.heroEscapeT = Math.max(0, this.heroEscapeT - dt);
       if (this.mods.regenPerSec > 0 && this.runtime.hp > 0 && this.runtime.hp < this.runtime.maxHp) {
         this.regenAcc += this.mods.regenPerSec * dt;
         const whole = Math.floor(this.regenAcc);
@@ -4707,8 +5070,14 @@
         }
         this.aiTimer += dt;
         if (this.aiTimer > 2.6) this.decisionTimer = 0;
-        this.updateReflex(dt);
-        this.executeAiAction(dt);
+        if (this.heroEscapeT > 0) {
+          body.setVelocityX(this.heroEscapeDir * 640);
+        } else {
+          this.updateReflex(dt);
+          this.executeAiAction(dt);
+        }
+      } else if (this.heroEscapeT > 0) {
+        body.setVelocityX(this.heroEscapeDir * 640);
       } else {
         this.executeManual(dt);
       }
@@ -4824,6 +5193,15 @@
           bolt.setData("trail", t);
         }
       }
+      for (const grp of [this.bolts, this.waves, this.bossBolts]) {
+        for (const obj of grp.getChildren()) {
+          const s = obj;
+          if (!s.active) continue;
+          if (s.x < -PROJECTILE_EDGE_MARGIN || s.x > ARENA_WIDTH + PROJECTILE_EDGE_MARGIN || s.y < -PROJECTILE_EDGE_MARGIN || s.y > WORLD_HEIGHT + PROJECTILE_EDGE_MARGIN) {
+            s.destroy();
+          }
+        }
+      }
       this.hpBars.clear();
       if (this.bossAlive() && this.bossSprite && this.boss && this.boss.hp < this.boss.maxHp) {
         const w = 130 * this.uiScale;
@@ -4923,6 +5301,14 @@
               label = "\u53EC\u559A\uFF01";
               color = "#c4b5fd";
               break;
+            case "fogCast":
+              label = "\u6BD2\u9727\uFF01";
+              color = "#86efac";
+              break;
+            case "escapeDash":
+              label = "\u8131\u51FA\uFF01";
+              color = "#fca5a5";
+              break;
             case "warpOut":
             case "warpIn":
               label = "\u30EF\u30FC\u30D7";
@@ -5020,7 +5406,11 @@
         // and how many hit-and-run disengages were taken.
         evadeMode: this.evadeMode,
         evades: { ...this.evadeCounts },
-        disengages: this.disengageCount
+        disengages: this.disengageCount,
+        // Round 19: fog field + corner escapes.
+        fogsActive: this.activeFogCount(),
+        cornerEscapes: this.cornerEscapeCount,
+        bossEscapes: this.bossEscapeCount
       };
     }
     getPlayerDebug() {
