@@ -1476,6 +1476,18 @@
   function appendGravestone(list, record, limit = GRAVESTONE_LIMIT) {
     return [...list, record].slice(-Math.max(1, Math.floor(limit)));
   }
+  var HALL_LIMIT = 100;
+  var RANKING_LIMIT = 200;
+  var RANKING_TOP = 20;
+  function appendHallRecord(list, record, limit = HALL_LIMIT) {
+    return [...list, record].slice(-Math.max(1, Math.floor(limit)));
+  }
+  function appendRankingRecord(list, record, limit = RANKING_LIMIT) {
+    return [...list, record].slice(-Math.max(1, Math.floor(limit)));
+  }
+  function rankingTop(list, n = RANKING_TOP) {
+    return [...list].sort((a, b) => b.score - a.score || b.id - a.id).slice(0, Math.max(0, Math.floor(n)));
+  }
 
   // src/platform.ts
   var SAVE_KEY = "saved_heroes_v1";
@@ -1636,6 +1648,89 @@
       gravestones: sanitizeGravestones(t.gravestones)
     });
   }
+  var HALL_KEY = "hall_v1";
+  var RANKING_KEY = "ranking_v1";
+  var STAT_KEYS_SANITIZE = ["hp", "atk", "def", "spd", "jmp", "luck"];
+  function sanitizeStats(v) {
+    const o = v && typeof v === "object" ? v : {};
+    const out = {};
+    for (const k of STAT_KEYS_SANITIZE) {
+      const n = o[k];
+      out[k] = typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+    }
+    return out;
+  }
+  function sanitizeAbilityIds(v) {
+    if (!Array.isArray(v)) return [];
+    return v.filter((a) => typeof a === "string" && a in ABILITIES);
+  }
+  function sanitizeDate(v) {
+    return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+  }
+  function sanitizeDifficulty(v) {
+    return typeof v === "number" && Number.isFinite(v) ? Math.min(6, Math.max(1, Math.floor(v))) : 3;
+  }
+  function sanitizeCount(v, max) {
+    return typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0;
+  }
+  function sanitizeHallEntries(v) {
+    if (!Array.isArray(v)) return [];
+    const out = [];
+    for (const raw of v) {
+      if (!raw || typeof raw !== "object") continue;
+      const o = raw;
+      if (typeof o.name !== "string" || o.name.length === 0) continue;
+      out.push({
+        id: typeof o.id === "number" && Number.isFinite(o.id) ? o.id : 0,
+        name: o.name,
+        grade: typeof o.grade === "string" ? o.grade : "",
+        date: sanitizeDate(o.date),
+        difficulty: sanitizeDifficulty(o.difficulty),
+        score: sanitizeCount(o.score, Number.MAX_SAFE_INTEGER),
+        stats: sanitizeStats(o.stats),
+        peakStats: sanitizeStats(o.peakStats),
+        abilityIds: sanitizeAbilityIds(o.abilityIds),
+        weapon: sanitizeEquip(o.weapon, "weapon"),
+        armor: sanitizeEquip(o.armor, "armor"),
+        bossesBeaten: sanitizeCount(o.bossesBeaten, 9)
+      });
+    }
+    return out.slice(-HALL_LIMIT);
+  }
+  function sanitizeRankingEntries(v) {
+    if (!Array.isArray(v)) return [];
+    const out = [];
+    for (const raw of v) {
+      if (!raw || typeof raw !== "object") continue;
+      const o = raw;
+      if (typeof o.name !== "string" || o.name.length === 0) continue;
+      out.push({
+        id: typeof o.id === "number" && Number.isFinite(o.id) ? o.id : 0,
+        name: o.name,
+        score: sanitizeCount(o.score, Number.MAX_SAFE_INTEGER),
+        age: sanitizeCount(o.age, 100),
+        bossesBeaten: sanitizeCount(o.bossesBeaten, 9),
+        difficulty: sanitizeDifficulty(o.difficulty),
+        result: o.result === "legend" ? "legend" : "death",
+        date: sanitizeDate(o.date)
+      });
+    }
+    return out.slice(-RANKING_LIMIT);
+  }
+  async function loadHallOfFame() {
+    const v = await storageGet(HALL_KEY, []);
+    return sanitizeHallEntries(v);
+  }
+  async function saveHallOfFame(list) {
+    await storageSet(HALL_KEY, sanitizeHallEntries(list));
+  }
+  async function loadRanking() {
+    const v = await storageGet(RANKING_KEY, []);
+    return sanitizeRankingEntries(v);
+  }
+  async function saveRanking(list) {
+    await storageSet(RANKING_KEY, sanitizeRankingEntries(list));
+  }
   async function storageRemove(key) {
     const pf = window.pillowfort?.storage;
     if (pf) {
@@ -1652,7 +1747,7 @@
     memoryFallback.delete(key);
   }
   async function resetAllPlayerData() {
-    for (const key of [SAVE_KEY, RECORD_KEY, FRONTIER_KEY, DIFFICULTY_KEY, AUDIO_KEY, DISPLAY_KEY, SHOP_KEY, TOMB_KEY]) {
+    for (const key of [SAVE_KEY, RECORD_KEY, FRONTIER_KEY, DIFFICULTY_KEY, AUDIO_KEY, DISPLAY_KEY, SHOP_KEY, TOMB_KEY, HALL_KEY, RANKING_KEY]) {
       await storageRemove(key);
     }
   }
@@ -5520,6 +5615,11 @@
       // Round 17: the tomb as mirrored from the controller (enshrined
       // equipment, upkeep levels, gravestones) for the 聖墓 modal.
       this.tomb = null;
+      // Round 20: the hall of fame and the local ranking, mirrored
+      // from the controller for the 殿堂 modal.
+      this.hall = [];
+      this.ranking = [];
+      this.latestRankingId = 0;
       // Abilities the hero learned during the battle just fought
       // (names shown on the simple post-battle screen).
       this.battleGained = [];
@@ -5584,6 +5684,9 @@
       if (partial.equipWeapon !== void 0) this.equipWeapon = partial.equipWeapon;
       if (partial.equipArmor !== void 0) this.equipArmor = partial.equipArmor;
       if (partial.tomb !== void 0) this.tomb = partial.tomb;
+      if (partial.hall !== void 0) this.hall = partial.hall;
+      if (partial.ranking !== void 0) this.ranking = partial.ranking;
+      if (partial.latestRankingId !== void 0) this.latestRankingId = partial.latestRankingId;
       if (partial.lastGachaText !== void 0) this.lastGachaText = partial.lastGachaText;
       if (partial.battleGained !== void 0) this.battleGained = partial.battleGained;
       if (partial.actionState !== void 0) this.actionState = partial.actionState;
@@ -5985,6 +6088,8 @@
         html += this.renderShopModal();
       } else if (this.modal === "tomb") {
         html += this.renderTombModal();
+      } else if (this.modal === "hall") {
+        html += this.renderHallModal();
       } else if (this.modal === "tutorial") {
         html += this.renderTutorialModal();
       } else if (this.modal === "confirmReset") {
@@ -6032,6 +6137,9 @@
             </button>
             <button id="btn-open-tomb" class="btn-game btn-purple" style="font-size:clamp(14px,2.2vw,16px);padding:10px 18px;">
               \u8056\u5893\uFF08\u5F15\u304D\u7D99\u304E\u88C5\u5099\u30FB\u5893\u7891\u30FB\u6574\u5099\uFF09
+            </button>
+            <button id="btn-open-hall" class="btn-game btn-gold" style="font-size:clamp(14px,2.2vw,16px);padding:10px 18px;">
+              \u6BBF\u5802\u30FB\u30E9\u30F3\u30AD\u30F3\u30B0\uFF08\u4F1D\u8AAC\u306E\u82F1\u96C4\u305F\u3061\uFF09
             </button>
           </div>
           <div style="margin-top:10px;font-size:12px;font-weight:700;color:#7d4822;">
@@ -6467,8 +6575,11 @@
           </div>
           ${resultDetailHtml}
           ${handoverHtml}
-          ${isClear && this.legendClear ? `<p style="font-weight:900;margin:8px 0 0;color:#b45309;font-size:17px;">\u4F1D\u8AAC\u9054\u6210\u3002100\u6B73\u306E\u9650\u754C\u3092\u6226\u3044\u629C\u304D\u307E\u3057\u305F</p>` : ""}
+          ${isClear && this.legendClear ? `<p style="font-weight:900;margin:8px 0 0;color:#b45309;font-size:17px;">\u6BBF\u5802\u5165\u308A\uFF01 \u4F1D\u8AAC\u9054\u6210\u3002100\u6B73\u306E\u9650\u754C\u3092\u6226\u3044\u629C\u304D\u307E\u3057\u305F</p>` : ""}
           <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-top:4px;">
+            <button id="btn-open-hall" class="btn-game btn-gold interactive" style="font-size:15px;padding:10px;">
+              \u6BBF\u5802\u30FB\u30E9\u30F3\u30AD\u30F3\u30B0\u3092\u898B\u308B
+            </button>
             <button id="btn-open-tomb" class="btn-game btn-slate interactive" style="font-size:15px;padding:10px;">
               \u8056\u5893\u3092\u898B\u308B\uFF08\u5893\u7891\u30FB\u5F15\u304D\u7D99\u304E\u88C5\u5099\u30FB\u6574\u5099\uFF09
             </button>
@@ -6619,6 +6730,66 @@
       </div>
     `;
     }
+    // ---- 殿堂・ランキング (round 20, user) ----
+    // The hall of fame: heroes who completed the legend (beat the
+    // age-100 boss), kept permanently with a complete record — the
+    // foundation for the end-game content the user plans to build on
+    // it. Below it, the local ranking: every run end, best scores
+    // first (top 20). Both are records on this device only.
+    renderHallModal() {
+      const hallNewest = [...this.hall].reverse();
+      const hallHtml = hallNewest.length > 0 ? hallNewest.map((e) => {
+        const abilityHtml = e.abilityIds.length > 0 ? e.abilityIds.map((id) => this.esc(ABILITIES[id]?.name ?? id)).join("\u3001") : "\u306A\u3057";
+        const statLine = STAT_CELL_DEFS.map((d) => `${d.label} ${e.stats[d.key]}`).join(" \uFF0F ");
+        return `
+          <div style="background:linear-gradient(180deg,#fffbeb,#fef3c7);border:3px solid #b45309;border-radius:12px;padding:8px 10px;font-size:12.5px;font-weight:800;color:#5c371c;line-height:1.55;">
+            <span style="font-size:15px;font-weight:900;">${this.esc(e.name)}</span>
+            <span class="story-badge" style="font-size:11px;background:linear-gradient(180deg,#ffd84d,#f59e0b);">\u30E9\u30F3\u30AF ${this.esc(e.grade)}</span>
+            <span class="story-badge" style="font-size:11px;">\u4F1D\u8AAC\u9054\u6210</span><br/>
+            \u9054\u6210\u65E5\uFF1A ${this.esc(e.date)} \uFF0F \u96E3\u6613\u5EA6\uFF1A \u8A2D\u5B9A${e.difficulty} \uFF0F \u30B9\u30B3\u30A2\uFF1A ${e.score} \uFF0F \u5012\u3057\u305F\u30DC\u30B9\uFF1A ${e.bossesBeaten}<br/>
+            \u7279\u6B8A\u80FD\u529B\uFF1A ${abilityHtml}<br/>
+            ${this.equipLine("\u6B66\u5668", e.weapon)}<br/>
+            ${this.equipLine("\u9632\u5177", e.armor)}<br/>
+            <span style="font-size:11.5px;color:#8c6239;">\u6700\u7D42\u30B9\u30C6\u30FC\u30BF\u30B9\uFF1A ${statLine}</span>
+          </div>`;
+      }).join("") : '<div style="font-size:12.5px;font-weight:700;color:#7d4822;">\u307E\u3060\u6BBF\u5802\u5165\u308A\u3057\u305F\u82F1\u96C4\u306F\u3044\u307E\u305B\u3093\u3002100\u6B73\u306E\u9B54\u9A0E\u58EB\u30A2\u30FC\u30AC\u30B9\u3092\u5012\u3059\u3068\u6BBF\u5802\u5165\u308A\u3057\u307E\u3059\u3002</div>';
+      const top = rankingTop(this.ranking, RANKING_TOP);
+      const rankingHtml = top.length > 0 ? top.map((e, i) => {
+        const latest = e.id === this.latestRankingId;
+        return `
+          <div style="background:${latest ? "linear-gradient(180deg,#fff3b0,#ffd166)" : "#fffdf6"};border:3px solid ${latest ? "#b45309" : "#4b2b14"};border-radius:12px;padding:6px 10px;font-size:12.5px;font-weight:800;color:#5c371c;line-height:1.5;">
+            <span style="font-size:14px;font-weight:900;">${i + 1}\u4F4D</span>
+            <span style="font-size:13.5px;font-weight:900;">${this.esc(e.name)}</span>
+            <span class="story-badge" style="font-size:11px;background:${e.result === "legend" ? "linear-gradient(180deg,#ffd84d,#f59e0b)" : "linear-gradient(180deg,#c7d2fe,#818cf8)"};">${e.result === "legend" ? "\u4F1D\u8AAC\u9054\u6210" : "\u6557\u5317"}</span>
+            ${latest ? '<span class="story-badge" style="font-size:11px;">\u6700\u65B0\u306E\u30E9\u30F3</span>' : ""}<br/>
+            \u30B9\u30B3\u30A2\uFF1A ${e.score} \uFF0F \u5230\u9054 ${e.age}\u6B73 \uFF0F \u5012\u3057\u305F\u30DC\u30B9\uFF1A ${e.bossesBeaten} \uFF0F \u8A2D\u5B9A${e.difficulty} \uFF0F ${this.esc(e.date)}
+          </div>`;
+      }).join("") : '<div style="font-size:12.5px;font-weight:700;color:#7d4822;">\u307E\u3060\u8A18\u9332\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u5192\u967A\u304C\u7D42\u308F\u308B\u305F\u3073\u3001\u3053\u3053\u306B\u7D50\u679C\u304C\u523B\u307E\u308C\u307E\u3059\u3002</div>';
+      return `
+      <div class="modal-backdrop">
+        <div class="story-panel modal-card" style="max-width:440px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <h2 style="margin:0;font-size:20px;">\u6BBF\u5802\u30FB\u30E9\u30F3\u30AD\u30F3\u30B0</h2>
+            <button id="btn-close-modal" class="btn-game btn-slate btn-sm interactive">\u9589\u3058\u308B</button>
+          </div>
+          <div class="modal-scroll">
+            <div>
+              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u6BBF\u5802\u5165\u308A\u3057\u305F\u82F1\u96C4\uFF08100\u6B73\u30AF\u30EA\u30A2\u30FB\u6C38\u4E45\u4FDD\u5B58\uFF09</div>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
+                ${hallHtml}
+              </div>
+            </div>
+            <div>
+              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u30E9\u30F3\u30AD\u30F3\u30B0\uFF08\u30B9\u30B3\u30A2\u9806\u30FB\u4E0A\u4F4D${RANKING_TOP}\u4EF6\u3001\u3053\u306E\u7AEF\u672B\u5185\uFF09</div>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
+                ${rankingHtml}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    }
     // ---- Age-30 tutorial (round 14, user) ----
     // Shown exactly once: the first time the player advances to the
     // age-30 battle phase (right after the first age-20 clear, on the
@@ -6716,6 +6887,7 @@
       on("btn-confirm-reset", () => this.cb.onResetAll());
       on("btn-open-shop", () => this.cb.onOpenShop());
       on("btn-open-tomb", () => this.cb.onOpenTomb());
+      on("btn-open-hall", () => this.cb.onOpenHall());
       on("btn-tomb-gold", () => this.cb.onBuyTombUpgrade("goldOffering"));
       on("btn-tomb-lamp", () => this.cb.onBuyTombUpgrade("keeperLamp"));
       on("btn-tomb-excav", () => this.cb.onBuyTombUpgrade("excavation"));
@@ -6756,6 +6928,11 @@
   };
 
   // src/main.ts
+  function localDateString(epochMs) {
+    const d = new Date(epochMs);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
   var GameController = class {
     constructor() {
       this.screen = "title";
@@ -6775,6 +6952,17 @@
         upgrades: { goldOffering: 0, keeperLamp: 0, excavation: 0 },
         gravestones: []
       };
+      // Round 20 殿堂・ランキング: the hall of fame (legend heroes
+      // only, complete records — the foundation for future end-game
+      // content) and the local ranking (every run end, chronological).
+      // Both are records only; nothing reads them into gameplay.
+      this.hall = [];
+      this.ranking = [];
+      this.latestRankingId = 0;
+      // Run-end recordings (gravestone / ranking / hall) fire exactly
+      // once per run: this guard is armed at every run end and reset
+      // when a new hero's adventure begins (startRaising).
+      this.runEndRecorded = false;
       // Ability snapshot at battle start, diffed at battle end so the
       // simple post-battle screen can name any 技 learned in that
       // battle (round 14). Abilities are slot drops today, so the diff
@@ -6866,6 +7054,12 @@
           audio.playSfx("click");
           this.pushShopState();
           this.ui.setState({ modal: "tomb" });
+        },
+        onOpenHall: () => {
+          audio.unlock();
+          audio.playSfx("click");
+          this.pushHallState();
+          this.ui.setState({ modal: "hall" });
         },
         onBuyTombUpgrade: (kind) => this.buyTombUpgrade(kind),
         onUseItem: (kind) => this.useItem(kind),
@@ -6987,13 +7181,15 @@
       void this.hydratePersistentState();
     }
     async hydratePersistentState() {
-      const [recs, frontier, audioSettings, displaySettings, shop, tomb] = await Promise.all([
+      const [recs, frontier, audioSettings, displaySettings, shop, tomb, hall, ranking] = await Promise.all([
         loadRecords(),
         loadFrontierStage(),
         loadAudioSettings(),
         loadDisplaySettings(),
         loadShopData(),
-        loadTombData()
+        loadTombData(),
+        loadHallOfFame(),
+        loadRanking()
       ]);
       this.records = recs;
       this.rebirths = recs.totalRebirths;
@@ -7003,9 +7199,13 @@
       this.cutinOn = displaySettings.cutinOn;
       this.shop = shop;
       this.tomb = tomb;
+      this.hall = hall;
+      this.ranking = ranking;
+      this.latestRankingId = ranking.length > 0 ? ranking[ranking.length - 1].id : 0;
       audio.setBgmMuted(!this.bgmOn);
       audio.setSfxMuted(!this.sfxOn);
       this.pushShopState();
+      this.pushHallState();
       this.ui.setState({
         records: this.records,
         frontierStage: this.frontierStage,
@@ -7039,6 +7239,14 @@
     }
     saveTomb() {
       void saveTombData(this.tomb);
+    }
+    /** Mirror the hall of fame / ranking into the UI (round 20). */
+    pushHallState() {
+      this.ui.setState({
+        hall: this.hall,
+        ranking: this.ranking,
+        latestRankingId: this.latestRankingId
+      });
     }
     /** Equipment gacha: pay GACHA_COST, draw for the slot. A stronger
      *  item equips immediately — and (round 17) is enshrined in the
@@ -7108,6 +7316,55 @@
       this.saveTomb();
       this.pushShopState();
     }
+    /** Record a finished run (round 20): the tomb gravestone, the
+     *  local ranking, and — for a legend only — the hall of fame.
+     *  Called from exactly the two run-end paths (death in
+     *  onGameOver, legend completion in onStageClear) and guarded so
+     *  a run can never be recorded twice. The score is the game's
+     *  existing score (the final battle's st.score, the same figure
+     *  records.bestScore tracks) — no new formula. The hall entry is
+     *  COMPLETE (final + peak stats, ability ids, the actual
+     *  equipment items) because future end-game content is planned
+     *  to build on it; nothing reads it back today. */
+    recordRunEnd(hero, outcome, st) {
+      if (this.runEndRecorded) return;
+      this.runEndRecorded = true;
+      const now = Date.now();
+      const date = localDateString(now);
+      this.recordGravestone(hero, outcome, st.bossName);
+      const rankingEntry = {
+        id: now,
+        name: hero.name,
+        score: st.score,
+        age: hero.age,
+        bossesBeaten: outcome === "legend" ? MAX_STAGE : this.clearsThisRun,
+        difficulty: this.difficulty,
+        result: outcome,
+        date
+      };
+      this.ranking = appendRankingRecord(this.ranking, rankingEntry);
+      this.latestRankingId = now;
+      void saveRanking(this.ranking);
+      if (outcome === "legend") {
+        const hallEntry = {
+          id: now,
+          name: hero.name,
+          grade: hero.grade,
+          date,
+          difficulty: this.difficulty,
+          score: st.score,
+          stats: { ...hero.stats },
+          peakStats: { ...this.peakStats ?? hero.stats },
+          abilityIds: [...hero.abilities],
+          weapon: this.tomb.weapon,
+          armor: this.tomb.armor,
+          bossesBeaten: MAX_STAGE
+        };
+        this.hall = appendHallRecord(this.hall, hallEntry);
+        void saveHallOfFame(this.hall);
+      }
+      this.pushHallState();
+    }
     buyItem(kind) {
       const price = kind === "herb" ? HERB_PRICE : POWER_PRICE;
       if (this.shop.coins < price) return;
@@ -7170,6 +7427,11 @@
         upgrades: { goldOffering: 0, keeperLamp: 0, excavation: 0 },
         gravestones: []
       };
+      this.hall = [];
+      this.ranking = [];
+      this.latestRankingId = 0;
+      this.runEndRecorded = false;
+      this.pushHallState();
       this.currentHero = createNewbornHero(0);
       this.generation = 1;
       this.peakStats = null;
@@ -7378,6 +7640,7 @@
       this.screen = "raising";
       this.paused = false;
       this.clearsThisRun = 0;
+      this.runEndRecorded = false;
       this.rollRunDifficulty();
       this.generation = this.rebirths + 1;
       this.peakStats = null;
@@ -7615,7 +7878,7 @@
               this.nextAge = activeHero.age;
               this.pendingDecline = null;
               this.nextHero = null;
-              this.recordGravestone(activeHero, "legend", st.bossName);
+              this.recordRunEnd(activeHero, "legend", st);
             } else {
               this.legendClear = false;
               this.nextAge = nextAgeAfter(activeHero.age);
@@ -7656,7 +7919,7 @@
             void saveRecords(this.records);
             this.shop.coins += tombCoinCredit(st.coins, this.tomb.upgrades.goldOffering);
             this.saveShop();
-            this.recordGravestone(activeHero, "death", st.bossName);
+            this.recordRunEnd(activeHero, "death", st);
             this.ui.setState({
               screen: "gameover",
               hero: activeHero,
@@ -7733,6 +7996,33 @@
         }
       });
     }
+    /** Round 20 E2E: launch a battle through the REAL controller
+     *  flow (launchAction and its run-end callbacks) with a prepared
+     *  hero — trainBattle cannot be used for run-end verification
+     *  because its callbacks are no-ops. Debug surface only. */
+    debugLaunchBattle(spec) {
+      const abilities = [...spec.abilities ?? []];
+      const hero = {
+        id: "debug-hero",
+        name: spec.name ?? "\u691C\u8A3C\u306E\u82F1\u96C4",
+        age: spec.age,
+        stats: { ...spec.stats },
+        abilities,
+        grade: computeHeroGrade(spec.stats, abilities),
+        rebirths: 0,
+        luckyCount: 0,
+        jackpotCount: 0,
+        createdAt: 0,
+        bossesBeaten: Math.max(0, stageForAge(spec.age) - 1)
+      };
+      this.difficulty = Math.max(1, Math.min(6, Math.floor(spec.difficulty ?? 3)));
+      this.peakStats = spec.peakStats ? { ...spec.peakStats } : { ...spec.stats };
+      this.clearsThisRun = hero.bossesBeaten ?? 0;
+      this.pendingDecline = null;
+      this.runEndRecorded = false;
+      this.currentHero = hero;
+      this.launchAction(hero);
+    }
     registerDebugHandle() {
       const controller = this;
       window.game = {
@@ -7766,6 +8056,15 @@
               upgrades: { ...controller.tomb.upgrades },
               gravestones: controller.tomb.gravestones.map((g) => ({ ...g, abilityNames: [...g.abilityNames] }))
             },
+            // Round 20: hall of fame / ranking for flow verification.
+            hall: controller.hall.map((e) => ({
+              ...e,
+              stats: { ...e.stats },
+              peakStats: { ...e.peakStats },
+              abilityIds: [...e.abilityIds]
+            })),
+            ranking: controller.ranking.map((e) => ({ ...e })),
+            latestRankingId: controller.latestRankingId,
             player: {
               x: dbg?.x ?? 0,
               y: dbg?.y ?? 0,
@@ -7796,6 +8095,14 @@
         // real episodes through these; see rl-real/.
         trainBattle(spec) {
           controller.trainBattle(spec);
+        },
+        // Round 20 E2E surface: launch a REAL controller-flow battle
+        // (the actual onStageClear / onGameOver callbacks, unlike
+        // trainBattle's no-op callbacks) with a prepared hero, so the
+        // run-end recordings (hall / ranking) can be exercised end to
+        // end without playing nine battles. Debug only.
+        debugLaunchBattle(spec) {
+          controller.debugLaunchBattle(spec);
         },
         actionScene() {
           return controller.getActionScene();
