@@ -276,627 +276,6 @@
   };
   var audio = new AudioController();
 
-  // src/platform.ts
-  var SAVE_KEY = "saved_heroes_v1";
-  var RECORD_KEY = "hero_records_v1";
-  var memoryFallback = /* @__PURE__ */ new Map();
-  async function storageGet(key, defaultValue) {
-    const pf = window.pillowfort?.storage;
-    if (pf) {
-      try {
-        const val = await Promise.race([
-          pf.get(key, defaultValue),
-          new Promise((resolve) => setTimeout(() => resolve(defaultValue), 900))
-        ]);
-        return val === null || val === void 0 ? defaultValue : val;
-      } catch {
-        return defaultValue;
-      }
-    }
-    try {
-      const raw = window.localStorage.getItem(key);
-      if (raw !== null) return JSON.parse(raw);
-    } catch {
-    }
-    return memoryFallback.has(key) ? memoryFallback.get(key) : defaultValue;
-  }
-  async function storageSet(key, value) {
-    const pf = window.pillowfort?.storage;
-    if (pf) {
-      try {
-        await pf.set(key, value);
-        return;
-      } catch {
-      }
-    }
-    try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-    }
-    memoryFallback.set(key, value);
-  }
-  async function loadRecords() {
-    const rec = await storageGet(RECORD_KEY, {});
-    return {
-      bestScore: typeof rec?.bestScore === "number" && Number.isFinite(rec.bestScore) ? rec.bestScore : 0,
-      clears: typeof rec?.clears === "number" && Number.isFinite(rec.clears) ? rec.clears : 0,
-      totalRebirths: typeof rec?.totalRebirths === "number" && Number.isFinite(rec.totalRebirths) ? rec.totalRebirths : 0
-    };
-  }
-  async function saveRecords(rec) {
-    await storageSet(RECORD_KEY, rec);
-  }
-  var FRONTIER_KEY = "cleared_stages_v1";
-  async function loadFrontierStage() {
-    const v = await storageGet(FRONTIER_KEY, 0);
-    return typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
-  }
-  async function saveFrontierStage(maxClearedStage) {
-    await storageSet(FRONTIER_KEY, Math.max(0, Math.floor(maxClearedStage)));
-  }
-  var DIFFICULTY_KEY = "difficulty_v1";
-  async function saveDifficulty(level) {
-    await storageSet(DIFFICULTY_KEY, Math.min(6, Math.max(1, Math.floor(level))));
-  }
-  var AUDIO_KEY = "audio_settings_v1";
-  async function loadAudioSettings() {
-    const v = await storageGet(AUDIO_KEY, {});
-    return {
-      bgmOn: typeof v?.bgmOn === "boolean" ? v.bgmOn : true,
-      sfxOn: typeof v?.sfxOn === "boolean" ? v.sfxOn : true
-    };
-  }
-  async function saveAudioSettings(s) {
-    await storageSet(AUDIO_KEY, { bgmOn: !!s.bgmOn, sfxOn: !!s.sfxOn });
-  }
-  var DISPLAY_KEY = "display_settings_v1";
-  async function loadDisplaySettings() {
-    const v = await storageGet(DISPLAY_KEY, {});
-    return { cutinOn: typeof v?.cutinOn === "boolean" ? v.cutinOn : true };
-  }
-  async function saveDisplaySettings(s) {
-    await storageSet(DISPLAY_KEY, { cutinOn: !!s.cutinOn });
-  }
-  var SHOP_KEY = "shop_v1";
-  async function loadShopData() {
-    const v = await storageGet(SHOP_KEY, {});
-    const nonNeg = (n) => typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
-    return {
-      coins: nonNeg(v?.coins),
-      herbs: nonNeg(v?.herbs),
-      powerPotions: nonNeg(v?.powerPotions),
-      tutorialSeen: v?.tutorialSeen === true
-    };
-  }
-  async function saveShopData(s) {
-    await storageSet(SHOP_KEY, {
-      coins: Math.max(0, Math.floor(s.coins)),
-      herbs: Math.max(0, Math.floor(s.herbs)),
-      powerPotions: Math.max(0, Math.floor(s.powerPotions)),
-      tutorialSeen: !!s.tutorialSeen
-    });
-  }
-  async function storageRemove(key) {
-    const pf = window.pillowfort?.storage;
-    if (pf) {
-      try {
-        if (typeof pf.remove === "function") await pf.remove(key);
-        else if (typeof pf.delete === "function") await pf.delete(key);
-      } catch {
-      }
-    }
-    try {
-      window.localStorage.removeItem(key);
-    } catch {
-    }
-    memoryFallback.delete(key);
-  }
-  async function resetAllPlayerData() {
-    for (const key of [SAVE_KEY, RECORD_KEY, FRONTIER_KEY, DIFFICULTY_KEY, AUDIO_KEY, DISPLAY_KEY, SHOP_KEY]) {
-      await storageRemove(key);
-    }
-  }
-  function setTouchControls(controls) {
-    try {
-      window.pillowfort?.gamepad?.setControls(controls);
-    } catch {
-    }
-  }
-  function installAntiZoomGuards() {
-    const preventMulti = (e) => {
-      if (e.touches.length > 1) {
-        e.preventDefault();
-      }
-    };
-    let lastTouchEnd = 0;
-    const preventDoubleTap = (e) => {
-      const target = e.target;
-      if (target && (target.tagName === "INPUT" || target.closest(".modal-scroll"))) {
-        return;
-      }
-      const now = Date.now();
-      if (now - lastTouchEnd <= 300) {
-        e.preventDefault();
-      }
-      lastTouchEnd = now;
-    };
-    document.addEventListener("touchstart", preventMulti, { passive: false });
-    document.addEventListener("touchmove", preventMulti, { passive: false });
-    document.addEventListener("touchend", preventDoubleTap, { passive: false });
-    document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
-    document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
-  }
-  function installScaleRecovery(game) {
-    let timer = null;
-    let lastW = window.innerWidth;
-    let lastH = window.innerHeight;
-    const recover = () => {
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        if (w === lastW && h === lastH) return;
-        lastW = w;
-        lastH = h;
-        try {
-          game.scale.resize(w, h);
-          game.scale.refresh();
-        } catch {
-        }
-      }, 120);
-    };
-    window.addEventListener("resize", recover);
-    window.addEventListener("orientationchange", recover);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) recover();
-    });
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", recover);
-    }
-  }
-
-  // src/scenes/BackgroundHelper.ts
-  function enableTileSpriteHardwareRepeat(game) {
-    const renderer = game.renderer;
-    const nodes = renderer?.renderNodes;
-    const submitter = nodes?.getNode?.("SubmitterTileSprite");
-    const texturer = nodes?.getNode?.("TexturerTileSprite");
-    if (!submitter || !texturer || texturer._hwRepeatPatched || !texturer.run) return;
-    texturer._hwRepeatPatched = true;
-    const origRun = texturer.run;
-    texturer.run = function(ctx, go, el) {
-      origRun.call(this, ctx, go, el);
-      const f = this.frame;
-      const glTex = f?.source?.glTexture;
-      const hwRepeat = !go.isCropped && glTex?.wrapS === phaser_shim_default.Textures.WrapMode.REPEAT && glTex?.wrapT === phaser_shim_default.Textures.WrapMode.REPEAT && f?.u0 === 0 && f?.v0 === 1 && f?.u1 === 1 && f?.v1 === 0;
-      if (submitter._renderOptions) {
-        submitter._renderOptions.wrapFrame = !hwRepeat;
-      }
-      if (hwRepeat && this.uvMatrix?.quad) {
-        const q = this.uvMatrix.quad;
-        q[1] = 1 - q[1];
-        q[3] = 1 - q[3];
-        q[5] = 1 - q[5];
-        q[7] = 1 - q[7];
-      }
-    };
-  }
-  var SKY_PARALLAX = 0.12;
-  var HILLS_PARALLAX = 0.22;
-  function createMeadowBackdrop(scene) {
-    for (const key of ["sky_meadow", "hills_mid"]) {
-      scene.textures.get(key).setWrap(phaser_shim_default.Textures.WrapMode.REPEAT, phaser_shim_default.Textures.WrapMode.CLAMP_TO_EDGE);
-    }
-    const sky = scene.add.tileSprite(0, 0, 1280, 720, "sky_meadow").setOrigin(0, 0).setDepth(-30);
-    const hills = scene.add.tileSprite(0, 0, 1280, 720, "hills_mid").setOrigin(0, 0).setDepth(-20);
-    const frame = (viewX, viewY, viewW, viewH, autoTimeSec = 0) => {
-      const skyScale = Math.max(viewH / 1024, 0.5);
-      sky.setPosition(viewX, viewY);
-      sky.setSize(viewW, viewH);
-      sky.setTileScale(skyScale, skyScale);
-      sky.tilePositionX = (viewX * SKY_PARALLAX + autoTimeSec * 14) / skyScale;
-      sky.tilePositionY = 0;
-      const hillsScale = Math.max(viewH * 0.65 / 1024, 0.42);
-      const hillsH = 1024 * hillsScale;
-      hills.setPosition(viewX, viewY + viewH - hillsH + hillsH * 0.02);
-      hills.setSize(viewW, hillsH);
-      hills.setTileScale(hillsScale, hillsScale);
-      hills.tilePositionX = (viewX * HILLS_PARALLAX + autoTimeSec * 20) / hillsScale;
-      hills.tilePositionY = 0;
-    };
-    frame(0, 0, scene.scale.width, scene.scale.height);
-    return { sky, hills, frame };
-  }
-  var confettiPools = /* @__PURE__ */ new WeakMap();
-  var CONFETTI_CAP = 64;
-  function spawnConfettiBurst(scene, x, y, count = 28, depth = 50, scrollFactor = 1) {
-    let pool = confettiPools.get(scene);
-    if (!pool) {
-      pool = [];
-      confettiPools.set(scene, pool);
-      scene.events.once(phaser_shim_default.Scenes.Events.SHUTDOWN, () => confettiPools.delete(scene));
-    }
-    const colors = [16731501, 16760331, 3835647, 3065014, 8599788, 7397376, 16752412];
-    for (let i = 0; i < count; i++) {
-      let piece = pool.find((p) => !p.active);
-      if (!piece) {
-        if (pool.length >= CONFETTI_CAP) return;
-        piece = scene.add.rectangle(0, 0, 12, 10, 16777215).setActive(false).setVisible(false);
-        pool.push(piece);
-      }
-      scene.tweens.killTweensOf(piece);
-      const color = colors[i % colors.length];
-      const w = phaser_shim_default.Math.Between(6, 12);
-      const h = phaser_shim_default.Math.Between(5, 10);
-      piece.setActive(true).setVisible(true);
-      piece.setPosition(x, y);
-      piece.setFillStyle(color, 1);
-      piece.setDepth(depth);
-      piece.setScrollFactor(scrollFactor);
-      piece.setScale(w / 12, h / 10);
-      piece.setAngle(0);
-      piece.setAlpha(1);
-      const angle = phaser_shim_default.Math.FloatBetween(-Math.PI * 0.92, -Math.PI * 0.08);
-      const speed = phaser_shim_default.Math.FloatBetween(140, 440);
-      const vx = Math.cos(angle) * speed + phaser_shim_default.Math.FloatBetween(-60, 60);
-      const vy = Math.sin(angle) * speed - phaser_shim_default.Math.FloatBetween(30, 120);
-      const duration = phaser_shim_default.Math.Between(650, 1150);
-      scene.tweens.add({
-        targets: piece,
-        x: x + vx * (duration / 1e3),
-        y: y + vy * (duration / 1e3) + 260,
-        angle: phaser_shim_default.Math.Between(-360, 360),
-        scaleX: w / 12 * phaser_shim_default.Math.FloatBetween(0.3, 1.1),
-        alpha: { from: 1, to: 0 },
-        duration,
-        ease: "Cubic.easeOut",
-        onComplete: () => {
-          piece.setVisible(false);
-          piece.setActive(false);
-        }
-      });
-    }
-  }
-  function ensureMeadowTextures(scene) {
-    if (!scene.textures.exists("grass_strip")) {
-      const tex = scene.textures.createCanvas("grass_strip", 128, 32);
-      if (tex) {
-        const ctx = tex.getContext();
-        const grad = ctx.createLinearGradient(0, 0, 0, 28);
-        grad.addColorStop(0, "#7ae546");
-        grad.addColorStop(0.55, "#46b828");
-        grad.addColorStop(1, "#2b8a1b");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 4, 128, 22);
-        ctx.fillStyle = "#3aa622";
-        for (let x = 0; x < 128; x += 16) {
-          ctx.beginPath();
-          ctx.arc(x + 8, 24, 8, 0, Math.PI, false);
-          ctx.fill();
-        }
-        ctx.strokeStyle = "#3b210d";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(0, 4);
-        ctx.lineTo(128, 4);
-        ctx.stroke();
-        ctx.fillStyle = "#a3f76b";
-        for (let x = 6; x < 128; x += 22) {
-          ctx.fillRect(x, 6, 4, 5);
-        }
-        const flowers = [18, 62, 102];
-        flowers.forEach((fx, idx) => {
-          ctx.fillStyle = idx === 1 ? "#ff6b9d" : "#ffffff";
-          ctx.beginPath();
-          ctx.arc(fx, 12, 3.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = "#ffd166";
-          ctx.beginPath();
-          ctx.arc(fx, 12, 1.6, 0, Math.PI * 2);
-          ctx.fill();
-        });
-        tex.refresh();
-      }
-    }
-    if (!scene.textures.exists("spike_hazard")) {
-      const tex = scene.textures.createCanvas("spike_hazard", 96, 36);
-      if (tex) {
-        const ctx = tex.getContext();
-        for (let i = 0; i < 3; i++) {
-          const bx = i * 32;
-          ctx.fillStyle = "#64748b";
-          ctx.strokeStyle = "#1e293b";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(bx + 2, 34);
-          ctx.lineTo(bx + 16, 4);
-          ctx.lineTo(bx + 30, 34);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#cbd5e1";
-          ctx.beginPath();
-          ctx.moveTo(bx + 16, 7);
-          ctx.lineTo(bx + 16, 32);
-          ctx.lineTo(bx + 7, 32);
-          ctx.closePath();
-          ctx.fill();
-        }
-        tex.refresh();
-      }
-    }
-    if (!scene.textures.exists("slash_arc")) {
-      const tex = scene.textures.createCanvas("slash_arc", 128, 128);
-      if (tex) {
-        const ctx = tex.getContext();
-        const grad = ctx.createRadialGradient(64, 64, 18, 64, 64, 62);
-        grad.addColorStop(0, "rgba(255,255,255,0)");
-        grad.addColorStop(0.62, "rgba(255,255,255,0.55)");
-        grad.addColorStop(0.85, "rgba(255,255,255,0.95)");
-        grad.addColorStop(1, "rgba(255,255,255,0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(64, 64, 60, -Math.PI * 0.42, Math.PI * 0.42);
-        ctx.arc(38, 64, 44, Math.PI * 0.38, -Math.PI * 0.38, true);
-        ctx.closePath();
-        ctx.fill();
-        tex.refresh();
-      }
-    }
-    if (!scene.textures.exists("hero_bolt")) {
-      const tex = scene.textures.createCanvas("hero_bolt", 48, 48);
-      if (tex) {
-        const ctx = tex.getContext();
-        const grad = ctx.createRadialGradient(24, 24, 2, 24, 24, 22);
-        grad.addColorStop(0, "#ffffff");
-        grad.addColorStop(0.35, "#bae6fd");
-        grad.addColorStop(0.7, "#38bdf8");
-        grad.addColorStop(1, "rgba(56, 189, 248, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(24, 24, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(255,255,255,0.9)";
-        ctx.beginPath();
-        ctx.moveTo(6, 24);
-        ctx.lineTo(30, 17);
-        ctx.lineTo(30, 31);
-        ctx.closePath();
-        ctx.fill();
-        tex.refresh();
-      }
-    }
-    if (!scene.textures.exists("slash_wave")) {
-      const tex = scene.textures.createCanvas("slash_wave", 64, 64);
-      if (tex) {
-        const ctx = tex.getContext();
-        const grad = ctx.createRadialGradient(34, 32, 4, 32, 32, 28);
-        grad.addColorStop(0, "#ffffff");
-        grad.addColorStop(0.5, "#ffe066");
-        grad.addColorStop(1, "rgba(255, 183, 3, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(32, 32, 26, -Math.PI * 0.45, Math.PI * 0.45);
-        ctx.quadraticCurveTo(44, 32, 32, 6);
-        ctx.fill();
-        tex.refresh();
-      }
-    }
-  }
-
-  // src/scenes/BootScene.ts
-  var BootScene = class extends phaser_shim_default.Scene {
-    constructor() {
-      super("BootScene");
-    }
-    preload() {
-      const w = this.scale.width;
-      const h = this.scale.height;
-      const bg = this.add.rectangle(w / 2, h / 2, w, h, 3718648);
-      const box = this.add.rectangle(w / 2, h / 2 + 24, 320, 26, 1976635).setStrokeStyle(4, 4926228);
-      const fill = this.add.rectangle(w / 2 - 154, h / 2 + 24, 0, 18, 16760358).setOrigin(0, 0.5);
-      const label = this.add.text(w / 2, h / 2 - 24, "\u904B\u547D\u30B9\u30ED\u30C3\u30C8\u82F1\u96C4\u4F1D\n\u3088\u307F\u3053\u307F\u4E2D...", {
-        fontFamily: "'VarelaRound', 'Hiragino Maru Gothic ProN', 'IPAPGothic', sans-serif",
-        fontSize: "24px",
-        fontStyle: "bold",
-        color: "#ffffff",
-        align: "center",
-        stroke: "#4b2b14",
-        strokeThickness: 6
-      }).setOrigin(0.5);
-      this.load.on("progress", (p) => {
-        fill.width = Math.max(8, 308 * p);
-      });
-      this.load.on("complete", () => {
-        bg.destroy();
-        box.destroy();
-        fill.destroy();
-        label.destroy();
-      });
-      this.load.image("sky_meadow", "assets/backgrounds/sky_meadow.png");
-      this.load.image("hills_mid", "assets/backgrounds/hills_mid.png");
-      this.load.image("ground_dirt", "assets/backgrounds/ground_dirt.png");
-      this.load.image("hero_baby", "assets/sprites/hero_baby.png");
-      this.load.image("hero_child", "assets/sprites/hero_child.png");
-      this.load.image("hero_teen", "assets/sprites/hero_teen.png");
-      this.load.image("hero_teen_m", "assets/sprites/hero_teen_m.png");
-      this.load.image("hero_teen_o", "assets/sprites/hero_teen_o.png");
-      this.load.image("monster_slime", "assets/sprites/monster_slime.png");
-      this.load.image("monster_bat", "assets/sprites/monster_bat.png");
-      this.load.image("monster_knight", "assets/sprites/monster_knight.png");
-      this.load.image("booster_golden", "assets/sprites/booster_golden.png");
-      this.load.image("coin_gold", "assets/sprites/coin_gold.png");
-      this.load.image("goal_gate", "assets/sprites/goal_gate.png");
-      this.load.image("platform_block", "assets/sprites/platform_block.png");
-      this.load.spritesheet("hero_teen_walk", "assets/sprites/hero_teen_walk_8x4.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("hero_teen_attack", "assets/sprites/hero_teen_attack_8x4.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("hero_teen_walk_m", "assets/sprites/hero_teen_walk_8x4_m.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("hero_teen_attack_m", "assets/sprites/hero_teen_attack_8x4_m.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("hero_teen_walk_o", "assets/sprites/hero_teen_walk_8x4_o.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("hero_teen_attack_o", "assets/sprites/hero_teen_attack_8x4_o.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("monster_slime_walk", "assets/sprites/monster_slime_walk_8x4.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("monster_bat_fly", "assets/sprites/monster_bat_fly_8x4.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("monster_knight_walk", "assets/sprites/monster_knight_walk_8x4.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("coin_spin", "assets/sprites/coin_spin_8x4.png", {
-        frameWidth: 256,
-        frameHeight: 256
-      });
-    }
-    create() {
-      this.registerAnimations();
-      this.scene.start("RaisingScene", { mode: "title" });
-    }
-    registerAnimations() {
-      const ensure = (key, tex, frames, frameRate, repeat) => {
-        if (this.anims.exists(key)) return;
-        this.anims.create({
-          key,
-          frames: this.anims.generateFrameNumbers(tex, { frames }),
-          frameRate,
-          repeat
-        });
-      };
-      ensure("hero_walk", "hero_teen_walk", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12, -1);
-      ensure("hero_attack", "hero_teen_attack", [3, 5, 6, 7, 8, 9, 18], 18, 0);
-      ensure("hero_walk_m", "hero_teen_walk_m", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12, -1);
-      ensure("hero_attack_m", "hero_teen_attack_m", [3, 5, 6, 7, 8, 9, 18], 18, 0);
-      ensure("hero_walk_o", "hero_teen_walk_o", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12, -1);
-      ensure("hero_attack_o", "hero_teen_attack_o", [3, 5, 6, 7, 8, 9, 18], 18, 0);
-      ensure("slime_walk", "monster_slime_walk", [1, 2, 3, 4, 6, 7, 8, 9, 11, 12], 10, -1);
-      ensure("bat_fly", "monster_bat_fly", [2, 3, 4, 5, 6, 7, 8, 9], 11, -1);
-      ensure("knight_walk", "monster_knight_walk", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 10, -1);
-      ensure("coin_spin_anim", "coin_spin", [2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], 12, -1);
-    }
-  };
-
-  // src/scenes/RaisingScene.ts
-  var RaisingScene = class extends phaser_shim_default.Scene {
-    constructor() {
-      super("RaisingScene");
-      this.elapsedSec = 0;
-      this.currentAge = 12;
-    }
-    setTickCallback(cb) {
-      this.onTickCallback = cb;
-    }
-    create() {
-      this.elapsedSec = 0;
-      ensureMeadowTextures(this);
-      this.backdrop = createMeadowBackdrop(this);
-      const w = this.scale.width;
-      const h = this.scale.height;
-      this.groundDirt = this.add.tileSprite(0, h - 84, w, 84, "ground_dirt").setOrigin(0, 0).setDepth(-10);
-      this.groundDirt.setTileScale(0.35, 0.35);
-      this.groundGrass = this.add.tileSprite(0, h - 92, w, 32, "grass_strip").setOrigin(0, 0).setDepth(-9);
-      this.heroSprite = this.add.sprite(w * 0.24, h - 86, "hero_baby").setOrigin(0.5, 1).setDepth(5);
-      this.showcaseSlime = this.add.sprite(w * 0.82, h - 86, "monster_slime_walk").setOrigin(0.5, 1).setFlipX(true).setScale(0.24).setDepth(4);
-      this.showcaseSlime.play("slime_walk");
-      this.showcaseCoin = this.add.sprite(w * 0.88, h - 180, "coin_spin").setScale(0.18).setDepth(4);
-      this.showcaseCoin.play("coin_spin_anim");
-      this.updateHeroVisual(this.currentAge);
-      this.layoutScene();
-      this.resizeHandler = () => this.layoutScene();
-      this.scale.on("resize", this.resizeHandler);
-      this.events.once("shutdown", () => {
-        if (this.resizeHandler) {
-          this.scale.off("resize", this.resizeHandler);
-        }
-      });
-    }
-    layoutScene() {
-      const w = this.scale.width;
-      const h = this.scale.height;
-      const floorY = h - 72;
-      this.groundDirt.setPosition(0, floorY);
-      this.groundDirt.setSize(w, 80);
-      this.groundGrass.setPosition(0, floorY - 10);
-      this.groundGrass.setSize(w, 32);
-      this.groundGrass.setTileScale(1, 1);
-      const heroX = w < 860 ? w * 0.2 : w * 0.22;
-      this.heroSprite.setPosition(heroX, floorY + 2);
-      this.showcaseSlime.setPosition(w * 0.86, floorY + 2);
-      this.showcaseCoin.setPosition(w * 0.9, floorY - 110);
-    }
-    setHeroAge(age) {
-      this.currentAge = age;
-      if (this.heroSprite && this.heroSprite.scene) {
-        this.updateHeroVisual(age);
-      }
-    }
-    updateHeroVisual(age) {
-      if (!this.heroSprite) return;
-      if (age <= 13) {
-        this.heroSprite.stop();
-        this.heroSprite.setTexture("hero_child");
-        this.heroSprite.setScale(0.46);
-      } else if (age >= 15) {
-        this.heroSprite.setTexture("hero_teen_walk");
-        this.heroSprite.setScale(0.38);
-        this.heroSprite.play("hero_walk", true);
-      } else {
-        this.heroSprite.stop();
-        this.heroSprite.setTexture("hero_teen");
-        this.heroSprite.setScale(0.36);
-      }
-    }
-    celebrateRoll(tier) {
-      if (!this.heroSprite || !this.heroSprite.scene) return;
-      const x = this.heroSprite.x;
-      const y = this.heroSprite.y - 70;
-      const count = tier === "jackpot" ? 48 : tier === "lucky" ? 24 : 10;
-      spawnConfettiBurst(this, x, y, count, 30, 0);
-      if (tier === "jackpot" || tier === "lucky") {
-        spawnConfettiBurst(this, this.scale.width * 0.5, this.scale.height * 0.32, count, 30, 0);
-        this.tweens.add({
-          targets: this.heroSprite,
-          y: this.heroSprite.y - 26,
-          duration: 180,
-          yoyo: true,
-          ease: "Quad.easeOut"
-        });
-      }
-    }
-    update(_time, delta) {
-      const dt = delta / 1e3;
-      this.elapsedSec += dt;
-      const cam = this.cameras.main;
-      this.backdrop.frame(cam.scrollX, cam.scrollY, this.scale.width, this.scale.height, this.elapsedSec);
-      this.groundDirt.tilePositionX += dt * 45;
-      this.groundGrass.tilePositionX += dt * 45;
-      if (this.onTickCallback) {
-        this.onTickCallback(dt);
-      }
-    }
-  };
-
   // src/rlPolicyData.ts
   var RL_DISTILLED = {
     1: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAQQgghhAACACCAAAAAIAAQAgAAAAAAAAAAAAAAAIQQAgAAgAACACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACEEkIpIZQQSiklhAJCKCGEAEIAIQAQAAAAABAAAACEEEIIIZQSQighAAACACEAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAIAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJQSSighlFBKKCGEAEIIIYAQAikhAAAAAAAAAEAAAJQSSgghlBJCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACACAAAAIAIAAAAAAgAAAAAAAAAAAAAAAAAAAAAAACACAAAAIAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQASgAhhABKCCGEAAIAIQAAAgAgAAAAAAAAAAAAAIQQQgghhAACCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACEUkIIJZQSSiihhBBCCCCEEEoIIIAAAAAAAAACCAGUUkoIpYRSSgihhABKACGEEAIIoQAAAAAAAAAAAAAAAAAAAAAAAAAAhBACCKCEEEIoIIAACgAAAAACAAAAAAAAAAAAAAAAhAACCKCAAAIAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQQSgihhBJKCaGEEEoIIYRQSgghBAAAAAAEAAAIAIRQSgghhBJKCCEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAhAIKCKCEEgoIIAAACgAgAAACAAAAAAAAAAAAAAAAhBJKCCGAAAoIIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQAQgAghBBCCCAEEEIggIQAQgCgAAAAAAAAAAAAAIQQQggggBBCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACUlkIopbSSSiitlFJKCCCEkEpIKYQAQgggBABCCACEEkIIIYQSQgihhAACCCCEAAIAIAAAAAAAAAAAAAAAAAAAAAAAAAAAlBBCKSGUEEIIoZQQQigghBACCKGEAAAIAAAAAAAAlBBCKCGEEEIoIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQWSiihlJZKKKGEEEoooYQQSiihhBBAAAEEEEAIAKTSSiihtZJCCKEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlFJCKaGEEEopoYQQQighhABCCaGEEEIIIIAQQgggpBJKKCGEEkooIQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAghBBAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACUEEIoIZQQQgkhhBBCASGAAEAIIQAQQgAAAABAAACUEEIIIZQQQighAABACCEAAEAAIQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQSSighlFBCCCGEAEIAAAAAAAAAAAAAAAAAAAAAAJQSQggBBBBAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQQAAghhBBCACGEAAAAAAAAQAAAAAAAAAAAAAAAAIQAQggAhBBCCAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACUUEIIIZRQQgilhBBACCEEEEAIAQQCQgAhBABAACGUUEIIoZQQSgghBABACIGUEkAIJQAAAAAAAAAAAAAAAAAAAAAAAAAABBBKAACEEEogIQAAAAAAAAAAAAAAAAAAAAAAAAAAgAACACEAAEAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQQQgglhFBCCCWEEEIApYQQAggBAAAAAAAEAEAIAIRQQgghhBBCCCEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAhBBCCCGEEEAIIQAAAAAAAAAAAAAAAAAAAAAAAAAAhBBAACEEAEAIAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQQQigBhBBCCCAAEAAAAAAAAAAABBAAAAAAAAAAAAAQQAAABBBACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACVUkoJJZUSQgglhVJCCSGAEEAIAYQAQAghhBBCCAGUEEoIIZQQQgilhBBAAACEAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAhRJSCSGUEFIIIYQSQgkghBAAAAEEAEAAAAAAQAAAhBBCCAGEEEIIIQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJUQQgghhdRCKaGEEEIIIYQQQgAhhBBAAACEAEAIAZQQQgghlRZCCKUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAhFBKKaWEUEIppYRSSgghhABCCAGEEEIIIYAQQgghpJBCCCGUEEIIIQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAABBBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAEIIIYAQQggAAAAAAAAAAAAAAIAAQAgABAAAACCEEEAIBYQQQgglAABAAAAAAEAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAAAQAAAABBBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACEAEAIJZQSQAghAAAAAAAAAAAAAAQQQAAhAAAAACCUEEIIIYQSQgghBABACAAEEAAIAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQQQgghhBBCCCEAAAAAAAAAAAAABABACACEAEAIAIQAQggBAABCCAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABACAEAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAEAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAQAQAABBABACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACUEkIpIYQQQgklAAAAAAAAAAAAAIQAQAABAABCCCCEEEAoIYQQQikhBABACAAAEEIIAAAAAAAAAAAAAAAAAAAAAAAAAAAAhBBCCCEAEEIIIQAAAAAAAAAAAAAEEEIIIQAAQAgBhBBACCCEEEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIRQQgghhFBCCCEAAAAAAAAAAAAABBBACCEAAEAAIZQQQgghhBBCCCEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlFBCKSWEUEIppQAAAAAAAAAAAAAEAEApoQQQQAkhhBBCCCGEEEIIJQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACEEEAIoYQQQAiFAAAAAAAAAAAAAAQQQAggBAAAAACEEEIJhYQQQAklAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAIQQAgAAhBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACEEEAIIYQQQAghAAAAAAAAAAAAAIAAQgAhAAACACGEEEIIIYQQQgghAABACAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIQQQAghhABACCEAAAAAAAAAAAAAhBBAAAAEEAIAAIQQQggBhABCCAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgBBCCAAAAEAAAAAAAAAAAAAAAAAAAEAAAAAAAAAABABAAAAAEEAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAQAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQQQAAAABACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACEEEIIAYQQQgggAAAAAAAAAAAAAAQQQAABBABACACEEEIIAYQQQggBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBAAAEAAEAAAQAAAAAAAAAAAAAAAEAIIQAAAAAAhBBACAEEAEAAAQAAAAAAAAAAAAAAAAAAAAAAAAAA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",
@@ -1983,14 +1362,37 @@
     if (r >= 0.62) return "rare";
     return "common";
   }
-  function rollEquipment(slot, rng = Math.random) {
+  var EQUIP_ABILITY_POOLS = {
+    weapon: ["piercingWave", "flameBlade", "thunderBlade", "poisonEdge", "vampireBlade", "critical"],
+    armor: ["ironWall", "stoneSkin", "regenBody", "frostBrand", "swiftWind", "shadowStep"]
+  };
+  var EQUIP_ABILITY_BASE_CHANCE = 0.25;
+  var EXCAVATION_CHANCE_PER_LEVEL = 0.08;
+  function equipAbilityChance(excavationLv) {
+    const lv = Math.min(3, Math.max(0, Math.floor(excavationLv)));
+    return EQUIP_ABILITY_BASE_CHANCE + EXCAVATION_CHANCE_PER_LEVEL * lv;
+  }
+  function rollEquipment(slot, rng = Math.random, abilityChance = EQUIP_ABILITY_BASE_CHANCE) {
     const rarity = rollEquipRarity(rng);
     const pool = EQUIP_POOLS[slot][rarity];
     const name = pool.names[Math.min(pool.names.length - 1, Math.floor(rng() * pool.names.length))];
-    return { slot, rarity, name, atk: pool.atk, def: pool.def, hp: pool.hp };
+    const item = { slot, rarity, name, atk: pool.atk, def: pool.def, hp: pool.hp };
+    if (rarity === "epic" && rng() < abilityChance) {
+      const candidates = EQUIP_ABILITY_POOLS[slot];
+      item.ability = candidates[Math.min(candidates.length - 1, Math.floor(rng() * candidates.length))];
+    }
+    return item;
   }
+  var EQUIP_ABILITY_POWER_BONUS = 100;
   function equipPower(item) {
-    return item.atk + item.def + item.hp / 10;
+    return item.atk + item.def + item.hp / 10 + (item.ability ? EQUIP_ABILITY_POWER_BONUS : 0);
+  }
+  function equipAbilityIds(equipment) {
+    const ids = [];
+    for (const item of [equipment.weapon, equipment.armor]) {
+      if (item?.ability && !ids.includes(item.ability)) ids.push(item.ability);
+    }
+    return ids;
   }
   function equipRarityLabel(rarity) {
     return rarity === "epic" ? "\u6FC0\u30EC\u30A2" : rarity === "rare" ? "\u30EC\u30A2" : "\u901A\u5E38";
@@ -2000,8 +1402,713 @@
     if (item.atk) parts.push(`\u653B\u6483 +${item.atk}`);
     if (item.def) parts.push(`\u9632\u5FA1 +${item.def}`);
     if (item.hp) parts.push(`\u4F53\u529B +${item.hp}`);
+    if (item.ability) parts.push(`\u80FD\u529B\u300C${ABILITIES[item.ability].name}\u300D\u5185\u5305`);
     return parts.join(" / ");
   }
+  var TOMB_UPGRADES = {
+    goldOffering: { name: "\u91D1\u306E\u4F9B\u82B1", max: 5, cost: 100 },
+    keeperLamp: { name: "\u5893\u5B88\u306E\u706F", max: 3, cost: 80 },
+    excavation: { name: "\u767A\u6398\u306E\u5FC3\u5F97", max: 3, cost: 120 }
+  };
+  function tombUpgradeCost(kind, currentLv) {
+    const def = TOMB_UPGRADES[kind];
+    const lv = Math.max(0, Math.floor(currentLv));
+    return lv >= def.max ? null : def.cost;
+  }
+  function tombCoinMultiplier(goldOfferingLv) {
+    const lv = Math.min(TOMB_UPGRADES.goldOffering.max, Math.max(0, Math.floor(goldOfferingLv)));
+    return 1 + 0.1 * lv;
+  }
+  function tombCoinCredit(baseCoins, goldOfferingLv) {
+    return Math.round(Math.max(0, Math.floor(baseCoins)) * tombCoinMultiplier(goldOfferingLv));
+  }
+  function keeperLampHerbs(keeperLampLv) {
+    return Math.min(TOMB_UPGRADES.keeperLamp.max, Math.max(0, Math.floor(keeperLampLv)));
+  }
+  var GRAVESTONE_LIMIT = 20;
+  function appendGravestone(list, record, limit = GRAVESTONE_LIMIT) {
+    return [...list, record].slice(-Math.max(1, Math.floor(limit)));
+  }
+
+  // src/platform.ts
+  var SAVE_KEY = "saved_heroes_v1";
+  var RECORD_KEY = "hero_records_v1";
+  var memoryFallback = /* @__PURE__ */ new Map();
+  async function storageGet(key, defaultValue) {
+    const pf = window.pillowfort?.storage;
+    if (pf) {
+      try {
+        const val = await Promise.race([
+          pf.get(key, defaultValue),
+          new Promise((resolve) => setTimeout(() => resolve(defaultValue), 900))
+        ]);
+        return val === null || val === void 0 ? defaultValue : val;
+      } catch {
+        return defaultValue;
+      }
+    }
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw !== null) return JSON.parse(raw);
+    } catch {
+    }
+    return memoryFallback.has(key) ? memoryFallback.get(key) : defaultValue;
+  }
+  async function storageSet(key, value) {
+    const pf = window.pillowfort?.storage;
+    if (pf) {
+      try {
+        await pf.set(key, value);
+        return;
+      } catch {
+      }
+    }
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+    }
+    memoryFallback.set(key, value);
+  }
+  async function loadRecords() {
+    const rec = await storageGet(RECORD_KEY, {});
+    return {
+      bestScore: typeof rec?.bestScore === "number" && Number.isFinite(rec.bestScore) ? rec.bestScore : 0,
+      clears: typeof rec?.clears === "number" && Number.isFinite(rec.clears) ? rec.clears : 0,
+      totalRebirths: typeof rec?.totalRebirths === "number" && Number.isFinite(rec.totalRebirths) ? rec.totalRebirths : 0
+    };
+  }
+  async function saveRecords(rec) {
+    await storageSet(RECORD_KEY, rec);
+  }
+  var FRONTIER_KEY = "cleared_stages_v1";
+  async function loadFrontierStage() {
+    const v = await storageGet(FRONTIER_KEY, 0);
+    return typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+  }
+  async function saveFrontierStage(maxClearedStage) {
+    await storageSet(FRONTIER_KEY, Math.max(0, Math.floor(maxClearedStage)));
+  }
+  var DIFFICULTY_KEY = "difficulty_v1";
+  async function saveDifficulty(level) {
+    await storageSet(DIFFICULTY_KEY, Math.min(6, Math.max(1, Math.floor(level))));
+  }
+  var AUDIO_KEY = "audio_settings_v1";
+  async function loadAudioSettings() {
+    const v = await storageGet(AUDIO_KEY, {});
+    return {
+      bgmOn: typeof v?.bgmOn === "boolean" ? v.bgmOn : true,
+      sfxOn: typeof v?.sfxOn === "boolean" ? v.sfxOn : true
+    };
+  }
+  async function saveAudioSettings(s) {
+    await storageSet(AUDIO_KEY, { bgmOn: !!s.bgmOn, sfxOn: !!s.sfxOn });
+  }
+  var DISPLAY_KEY = "display_settings_v1";
+  async function loadDisplaySettings() {
+    const v = await storageGet(DISPLAY_KEY, {});
+    return { cutinOn: typeof v?.cutinOn === "boolean" ? v.cutinOn : true };
+  }
+  async function saveDisplaySettings(s) {
+    await storageSet(DISPLAY_KEY, { cutinOn: !!s.cutinOn });
+  }
+  var SHOP_KEY = "shop_v1";
+  async function loadShopData() {
+    const v = await storageGet(SHOP_KEY, {});
+    const nonNeg = (n) => typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+    return {
+      coins: nonNeg(v?.coins),
+      herbs: nonNeg(v?.herbs),
+      powerPotions: nonNeg(v?.powerPotions),
+      tutorialSeen: v?.tutorialSeen === true
+    };
+  }
+  async function saveShopData(s) {
+    await storageSet(SHOP_KEY, {
+      coins: Math.max(0, Math.floor(s.coins)),
+      herbs: Math.max(0, Math.floor(s.herbs)),
+      powerPotions: Math.max(0, Math.floor(s.powerPotions)),
+      tutorialSeen: !!s.tutorialSeen
+    });
+  }
+  var TOMB_KEY = "tomb_v1";
+  function sanitizeEquip(v, slot) {
+    if (!v || typeof v !== "object") return null;
+    const o = v;
+    if (o.slot !== slot) return null;
+    if (o.rarity !== "common" && o.rarity !== "rare" && o.rarity !== "epic") return null;
+    if (typeof o.name !== "string" || o.name.length === 0) return null;
+    const num = (n) => typeof n === "number" && Number.isFinite(n) ? n : 0;
+    const item = { slot, rarity: o.rarity, name: o.name, atk: num(o.atk), def: num(o.def), hp: num(o.hp) };
+    if (typeof o.ability === "string" && EQUIP_ABILITY_POOLS[slot].includes(o.ability)) {
+      item.ability = o.ability;
+    }
+    return item;
+  }
+  function sanitizeUpgrades(v) {
+    const o = v && typeof v === "object" ? v : {};
+    const clamp = (n, max) => typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(0, Math.floor(n))) : 0;
+    return {
+      goldOffering: clamp(o.goldOffering, TOMB_UPGRADES.goldOffering.max),
+      keeperLamp: clamp(o.keeperLamp, TOMB_UPGRADES.keeperLamp.max),
+      excavation: clamp(o.excavation, TOMB_UPGRADES.excavation.max)
+    };
+  }
+  function sanitizeGravestones(v) {
+    if (!Array.isArray(v)) return [];
+    const out = [];
+    for (const raw of v) {
+      if (!raw || typeof raw !== "object") continue;
+      const o = raw;
+      if (typeof o.name !== "string" || typeof o.bossName !== "string") continue;
+      out.push({
+        name: o.name,
+        age: typeof o.age === "number" && Number.isFinite(o.age) ? Math.floor(o.age) : 0,
+        bossName: o.bossName,
+        abilityNames: Array.isArray(o.abilityNames) ? o.abilityNames.filter((n) => typeof n === "string") : [],
+        weaponName: typeof o.weaponName === "string" ? o.weaponName : null,
+        armorName: typeof o.armorName === "string" ? o.armorName : null,
+        outcome: o.outcome === "legend" ? "legend" : "death"
+      });
+    }
+    return out.slice(-20);
+  }
+  async function loadTombData() {
+    const v = await storageGet(TOMB_KEY, {});
+    return {
+      weapon: sanitizeEquip(v?.weapon, "weapon"),
+      armor: sanitizeEquip(v?.armor, "armor"),
+      upgrades: sanitizeUpgrades(v?.upgrades),
+      gravestones: sanitizeGravestones(v?.gravestones)
+    };
+  }
+  async function saveTombData(t) {
+    await storageSet(TOMB_KEY, {
+      weapon: t.weapon,
+      armor: t.armor,
+      upgrades: sanitizeUpgrades(t.upgrades),
+      gravestones: sanitizeGravestones(t.gravestones)
+    });
+  }
+  async function storageRemove(key) {
+    const pf = window.pillowfort?.storage;
+    if (pf) {
+      try {
+        if (typeof pf.remove === "function") await pf.remove(key);
+        else if (typeof pf.delete === "function") await pf.delete(key);
+      } catch {
+      }
+    }
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+    }
+    memoryFallback.delete(key);
+  }
+  async function resetAllPlayerData() {
+    for (const key of [SAVE_KEY, RECORD_KEY, FRONTIER_KEY, DIFFICULTY_KEY, AUDIO_KEY, DISPLAY_KEY, SHOP_KEY, TOMB_KEY]) {
+      await storageRemove(key);
+    }
+  }
+  function setTouchControls(controls) {
+    try {
+      window.pillowfort?.gamepad?.setControls(controls);
+    } catch {
+    }
+  }
+  function installAntiZoomGuards() {
+    const preventMulti = (e) => {
+      if (e.touches.length > 1) {
+        e.preventDefault();
+      }
+    };
+    let lastTouchEnd = 0;
+    const preventDoubleTap = (e) => {
+      const target = e.target;
+      if (target && (target.tagName === "INPUT" || target.closest(".modal-scroll"))) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastTouchEnd <= 300) {
+        e.preventDefault();
+      }
+      lastTouchEnd = now;
+    };
+    document.addEventListener("touchstart", preventMulti, { passive: false });
+    document.addEventListener("touchmove", preventMulti, { passive: false });
+    document.addEventListener("touchend", preventDoubleTap, { passive: false });
+    document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
+  }
+  function installScaleRecovery(game) {
+    let timer = null;
+    let lastW = window.innerWidth;
+    let lastH = window.innerHeight;
+    const recover = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        if (w === lastW && h === lastH) return;
+        lastW = w;
+        lastH = h;
+        try {
+          game.scale.resize(w, h);
+          game.scale.refresh();
+        } catch {
+        }
+      }, 120);
+    };
+    window.addEventListener("resize", recover);
+    window.addEventListener("orientationchange", recover);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) recover();
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", recover);
+    }
+  }
+
+  // src/scenes/BackgroundHelper.ts
+  function enableTileSpriteHardwareRepeat(game) {
+    const renderer = game.renderer;
+    const nodes = renderer?.renderNodes;
+    const submitter = nodes?.getNode?.("SubmitterTileSprite");
+    const texturer = nodes?.getNode?.("TexturerTileSprite");
+    if (!submitter || !texturer || texturer._hwRepeatPatched || !texturer.run) return;
+    texturer._hwRepeatPatched = true;
+    const origRun = texturer.run;
+    texturer.run = function(ctx, go, el) {
+      origRun.call(this, ctx, go, el);
+      const f = this.frame;
+      const glTex = f?.source?.glTexture;
+      const hwRepeat = !go.isCropped && glTex?.wrapS === phaser_shim_default.Textures.WrapMode.REPEAT && glTex?.wrapT === phaser_shim_default.Textures.WrapMode.REPEAT && f?.u0 === 0 && f?.v0 === 1 && f?.u1 === 1 && f?.v1 === 0;
+      if (submitter._renderOptions) {
+        submitter._renderOptions.wrapFrame = !hwRepeat;
+      }
+      if (hwRepeat && this.uvMatrix?.quad) {
+        const q = this.uvMatrix.quad;
+        q[1] = 1 - q[1];
+        q[3] = 1 - q[3];
+        q[5] = 1 - q[5];
+        q[7] = 1 - q[7];
+      }
+    };
+  }
+  var SKY_PARALLAX = 0.12;
+  var HILLS_PARALLAX = 0.22;
+  function createMeadowBackdrop(scene) {
+    for (const key of ["sky_meadow", "hills_mid"]) {
+      scene.textures.get(key).setWrap(phaser_shim_default.Textures.WrapMode.REPEAT, phaser_shim_default.Textures.WrapMode.CLAMP_TO_EDGE);
+    }
+    const sky = scene.add.tileSprite(0, 0, 1280, 720, "sky_meadow").setOrigin(0, 0).setDepth(-30);
+    const hills = scene.add.tileSprite(0, 0, 1280, 720, "hills_mid").setOrigin(0, 0).setDepth(-20);
+    const frame = (viewX, viewY, viewW, viewH, autoTimeSec = 0) => {
+      const skyScale = Math.max(viewH / 1024, 0.5);
+      sky.setPosition(viewX, viewY);
+      sky.setSize(viewW, viewH);
+      sky.setTileScale(skyScale, skyScale);
+      sky.tilePositionX = (viewX * SKY_PARALLAX + autoTimeSec * 14) / skyScale;
+      sky.tilePositionY = 0;
+      const hillsScale = Math.max(viewH * 0.65 / 1024, 0.42);
+      const hillsH = 1024 * hillsScale;
+      hills.setPosition(viewX, viewY + viewH - hillsH + hillsH * 0.02);
+      hills.setSize(viewW, hillsH);
+      hills.setTileScale(hillsScale, hillsScale);
+      hills.tilePositionX = (viewX * HILLS_PARALLAX + autoTimeSec * 20) / hillsScale;
+      hills.tilePositionY = 0;
+    };
+    frame(0, 0, scene.scale.width, scene.scale.height);
+    return { sky, hills, frame };
+  }
+  var confettiPools = /* @__PURE__ */ new WeakMap();
+  var CONFETTI_CAP = 64;
+  function spawnConfettiBurst(scene, x, y, count = 28, depth = 50, scrollFactor = 1) {
+    let pool = confettiPools.get(scene);
+    if (!pool) {
+      pool = [];
+      confettiPools.set(scene, pool);
+      scene.events.once(phaser_shim_default.Scenes.Events.SHUTDOWN, () => confettiPools.delete(scene));
+    }
+    const colors = [16731501, 16760331, 3835647, 3065014, 8599788, 7397376, 16752412];
+    for (let i = 0; i < count; i++) {
+      let piece = pool.find((p) => !p.active);
+      if (!piece) {
+        if (pool.length >= CONFETTI_CAP) return;
+        piece = scene.add.rectangle(0, 0, 12, 10, 16777215).setActive(false).setVisible(false);
+        pool.push(piece);
+      }
+      scene.tweens.killTweensOf(piece);
+      const color = colors[i % colors.length];
+      const w = phaser_shim_default.Math.Between(6, 12);
+      const h = phaser_shim_default.Math.Between(5, 10);
+      piece.setActive(true).setVisible(true);
+      piece.setPosition(x, y);
+      piece.setFillStyle(color, 1);
+      piece.setDepth(depth);
+      piece.setScrollFactor(scrollFactor);
+      piece.setScale(w / 12, h / 10);
+      piece.setAngle(0);
+      piece.setAlpha(1);
+      const angle = phaser_shim_default.Math.FloatBetween(-Math.PI * 0.92, -Math.PI * 0.08);
+      const speed = phaser_shim_default.Math.FloatBetween(140, 440);
+      const vx = Math.cos(angle) * speed + phaser_shim_default.Math.FloatBetween(-60, 60);
+      const vy = Math.sin(angle) * speed - phaser_shim_default.Math.FloatBetween(30, 120);
+      const duration = phaser_shim_default.Math.Between(650, 1150);
+      scene.tweens.add({
+        targets: piece,
+        x: x + vx * (duration / 1e3),
+        y: y + vy * (duration / 1e3) + 260,
+        angle: phaser_shim_default.Math.Between(-360, 360),
+        scaleX: w / 12 * phaser_shim_default.Math.FloatBetween(0.3, 1.1),
+        alpha: { from: 1, to: 0 },
+        duration,
+        ease: "Cubic.easeOut",
+        onComplete: () => {
+          piece.setVisible(false);
+          piece.setActive(false);
+        }
+      });
+    }
+  }
+  function ensureMeadowTextures(scene) {
+    if (!scene.textures.exists("grass_strip")) {
+      const tex = scene.textures.createCanvas("grass_strip", 128, 32);
+      if (tex) {
+        const ctx = tex.getContext();
+        const grad = ctx.createLinearGradient(0, 0, 0, 28);
+        grad.addColorStop(0, "#7ae546");
+        grad.addColorStop(0.55, "#46b828");
+        grad.addColorStop(1, "#2b8a1b");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 4, 128, 22);
+        ctx.fillStyle = "#3aa622";
+        for (let x = 0; x < 128; x += 16) {
+          ctx.beginPath();
+          ctx.arc(x + 8, 24, 8, 0, Math.PI, false);
+          ctx.fill();
+        }
+        ctx.strokeStyle = "#3b210d";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 4);
+        ctx.lineTo(128, 4);
+        ctx.stroke();
+        ctx.fillStyle = "#a3f76b";
+        for (let x = 6; x < 128; x += 22) {
+          ctx.fillRect(x, 6, 4, 5);
+        }
+        const flowers = [18, 62, 102];
+        flowers.forEach((fx, idx) => {
+          ctx.fillStyle = idx === 1 ? "#ff6b9d" : "#ffffff";
+          ctx.beginPath();
+          ctx.arc(fx, 12, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffd166";
+          ctx.beginPath();
+          ctx.arc(fx, 12, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        tex.refresh();
+      }
+    }
+    if (!scene.textures.exists("spike_hazard")) {
+      const tex = scene.textures.createCanvas("spike_hazard", 96, 36);
+      if (tex) {
+        const ctx = tex.getContext();
+        for (let i = 0; i < 3; i++) {
+          const bx = i * 32;
+          ctx.fillStyle = "#64748b";
+          ctx.strokeStyle = "#1e293b";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(bx + 2, 34);
+          ctx.lineTo(bx + 16, 4);
+          ctx.lineTo(bx + 30, 34);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#cbd5e1";
+          ctx.beginPath();
+          ctx.moveTo(bx + 16, 7);
+          ctx.lineTo(bx + 16, 32);
+          ctx.lineTo(bx + 7, 32);
+          ctx.closePath();
+          ctx.fill();
+        }
+        tex.refresh();
+      }
+    }
+    if (!scene.textures.exists("slash_arc")) {
+      const tex = scene.textures.createCanvas("slash_arc", 128, 128);
+      if (tex) {
+        const ctx = tex.getContext();
+        const grad = ctx.createRadialGradient(64, 64, 18, 64, 64, 62);
+        grad.addColorStop(0, "rgba(255,255,255,0)");
+        grad.addColorStop(0.62, "rgba(255,255,255,0.55)");
+        grad.addColorStop(0.85, "rgba(255,255,255,0.95)");
+        grad.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(64, 64, 60, -Math.PI * 0.42, Math.PI * 0.42);
+        ctx.arc(38, 64, 44, Math.PI * 0.38, -Math.PI * 0.38, true);
+        ctx.closePath();
+        ctx.fill();
+        tex.refresh();
+      }
+    }
+    if (!scene.textures.exists("hero_bolt")) {
+      const tex = scene.textures.createCanvas("hero_bolt", 48, 48);
+      if (tex) {
+        const ctx = tex.getContext();
+        const grad = ctx.createRadialGradient(24, 24, 2, 24, 24, 22);
+        grad.addColorStop(0, "#ffffff");
+        grad.addColorStop(0.35, "#bae6fd");
+        grad.addColorStop(0.7, "#38bdf8");
+        grad.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(24, 24, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.beginPath();
+        ctx.moveTo(6, 24);
+        ctx.lineTo(30, 17);
+        ctx.lineTo(30, 31);
+        ctx.closePath();
+        ctx.fill();
+        tex.refresh();
+      }
+    }
+    if (!scene.textures.exists("slash_wave")) {
+      const tex = scene.textures.createCanvas("slash_wave", 64, 64);
+      if (tex) {
+        const ctx = tex.getContext();
+        const grad = ctx.createRadialGradient(34, 32, 4, 32, 32, 28);
+        grad.addColorStop(0, "#ffffff");
+        grad.addColorStop(0.5, "#ffe066");
+        grad.addColorStop(1, "rgba(255, 183, 3, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(32, 32, 26, -Math.PI * 0.45, Math.PI * 0.45);
+        ctx.quadraticCurveTo(44, 32, 32, 6);
+        ctx.fill();
+        tex.refresh();
+      }
+    }
+  }
+
+  // src/scenes/BootScene.ts
+  var BootScene = class extends phaser_shim_default.Scene {
+    constructor() {
+      super("BootScene");
+    }
+    preload() {
+      const w = this.scale.width;
+      const h = this.scale.height;
+      const bg = this.add.rectangle(w / 2, h / 2, w, h, 3718648);
+      const box = this.add.rectangle(w / 2, h / 2 + 24, 320, 26, 1976635).setStrokeStyle(4, 4926228);
+      const fill = this.add.rectangle(w / 2 - 154, h / 2 + 24, 0, 18, 16760358).setOrigin(0, 0.5);
+      const label = this.add.text(w / 2, h / 2 - 24, "\u904B\u547D\u30B9\u30ED\u30C3\u30C8\u82F1\u96C4\u4F1D\n\u3088\u307F\u3053\u307F\u4E2D...", {
+        fontFamily: "'VarelaRound', 'Hiragino Maru Gothic ProN', 'IPAPGothic', sans-serif",
+        fontSize: "24px",
+        fontStyle: "bold",
+        color: "#ffffff",
+        align: "center",
+        stroke: "#4b2b14",
+        strokeThickness: 6
+      }).setOrigin(0.5);
+      this.load.on("progress", (p) => {
+        fill.width = Math.max(8, 308 * p);
+      });
+      this.load.on("complete", () => {
+        bg.destroy();
+        box.destroy();
+        fill.destroy();
+        label.destroy();
+      });
+      this.load.image("sky_meadow", "assets/backgrounds/sky_meadow.png");
+      this.load.image("hills_mid", "assets/backgrounds/hills_mid.png");
+      this.load.image("ground_dirt", "assets/backgrounds/ground_dirt.png");
+      this.load.image("hero_baby", "assets/sprites/hero_baby.png");
+      this.load.image("hero_child", "assets/sprites/hero_child.png");
+      this.load.image("hero_teen", "assets/sprites/hero_teen.png");
+      this.load.image("hero_teen_m", "assets/sprites/hero_teen_m.png");
+      this.load.image("hero_teen_o", "assets/sprites/hero_teen_o.png");
+      this.load.image("monster_slime", "assets/sprites/monster_slime.png");
+      this.load.image("monster_bat", "assets/sprites/monster_bat.png");
+      this.load.image("monster_knight", "assets/sprites/monster_knight.png");
+      this.load.image("booster_golden", "assets/sprites/booster_golden.png");
+      this.load.image("coin_gold", "assets/sprites/coin_gold.png");
+      this.load.image("goal_gate", "assets/sprites/goal_gate.png");
+      this.load.image("platform_block", "assets/sprites/platform_block.png");
+      this.load.spritesheet("hero_teen_walk", "assets/sprites/hero_teen_walk_8x4.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("hero_teen_attack", "assets/sprites/hero_teen_attack_8x4.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("hero_teen_walk_m", "assets/sprites/hero_teen_walk_8x4_m.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("hero_teen_attack_m", "assets/sprites/hero_teen_attack_8x4_m.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("hero_teen_walk_o", "assets/sprites/hero_teen_walk_8x4_o.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("hero_teen_attack_o", "assets/sprites/hero_teen_attack_8x4_o.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("monster_slime_walk", "assets/sprites/monster_slime_walk_8x4.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("monster_bat_fly", "assets/sprites/monster_bat_fly_8x4.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("monster_knight_walk", "assets/sprites/monster_knight_walk_8x4.png", {
+        frameWidth: 512,
+        frameHeight: 512
+      });
+      this.load.spritesheet("coin_spin", "assets/sprites/coin_spin_8x4.png", {
+        frameWidth: 256,
+        frameHeight: 256
+      });
+    }
+    create() {
+      this.registerAnimations();
+      this.scene.start("RaisingScene", { mode: "title" });
+    }
+    registerAnimations() {
+      const ensure = (key, tex, frames, frameRate, repeat) => {
+        if (this.anims.exists(key)) return;
+        this.anims.create({
+          key,
+          frames: this.anims.generateFrameNumbers(tex, { frames }),
+          frameRate,
+          repeat
+        });
+      };
+      ensure("hero_walk", "hero_teen_walk", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12, -1);
+      ensure("hero_attack", "hero_teen_attack", [3, 5, 6, 7, 8, 9, 18], 18, 0);
+      ensure("hero_walk_m", "hero_teen_walk_m", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12, -1);
+      ensure("hero_attack_m", "hero_teen_attack_m", [3, 5, 6, 7, 8, 9, 18], 18, 0);
+      ensure("hero_walk_o", "hero_teen_walk_o", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12, -1);
+      ensure("hero_attack_o", "hero_teen_attack_o", [3, 5, 6, 7, 8, 9, 18], 18, 0);
+      ensure("slime_walk", "monster_slime_walk", [1, 2, 3, 4, 6, 7, 8, 9, 11, 12], 10, -1);
+      ensure("bat_fly", "monster_bat_fly", [2, 3, 4, 5, 6, 7, 8, 9], 11, -1);
+      ensure("knight_walk", "monster_knight_walk", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 10, -1);
+      ensure("coin_spin_anim", "coin_spin", [2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], 12, -1);
+    }
+  };
+
+  // src/scenes/RaisingScene.ts
+  var RaisingScene = class extends phaser_shim_default.Scene {
+    constructor() {
+      super("RaisingScene");
+      this.elapsedSec = 0;
+      this.currentAge = 12;
+    }
+    setTickCallback(cb) {
+      this.onTickCallback = cb;
+    }
+    create() {
+      this.elapsedSec = 0;
+      ensureMeadowTextures(this);
+      this.backdrop = createMeadowBackdrop(this);
+      const w = this.scale.width;
+      const h = this.scale.height;
+      this.groundDirt = this.add.tileSprite(0, h - 84, w, 84, "ground_dirt").setOrigin(0, 0).setDepth(-10);
+      this.groundDirt.setTileScale(0.35, 0.35);
+      this.groundGrass = this.add.tileSprite(0, h - 92, w, 32, "grass_strip").setOrigin(0, 0).setDepth(-9);
+      this.heroSprite = this.add.sprite(w * 0.24, h - 86, "hero_baby").setOrigin(0.5, 1).setDepth(5);
+      this.showcaseSlime = this.add.sprite(w * 0.82, h - 86, "monster_slime_walk").setOrigin(0.5, 1).setFlipX(true).setScale(0.24).setDepth(4);
+      this.showcaseSlime.play("slime_walk");
+      this.showcaseCoin = this.add.sprite(w * 0.88, h - 180, "coin_spin").setScale(0.18).setDepth(4);
+      this.showcaseCoin.play("coin_spin_anim");
+      this.updateHeroVisual(this.currentAge);
+      this.layoutScene();
+      this.resizeHandler = () => this.layoutScene();
+      this.scale.on("resize", this.resizeHandler);
+      this.events.once("shutdown", () => {
+        if (this.resizeHandler) {
+          this.scale.off("resize", this.resizeHandler);
+        }
+      });
+    }
+    layoutScene() {
+      const w = this.scale.width;
+      const h = this.scale.height;
+      const floorY = h - 72;
+      this.groundDirt.setPosition(0, floorY);
+      this.groundDirt.setSize(w, 80);
+      this.groundGrass.setPosition(0, floorY - 10);
+      this.groundGrass.setSize(w, 32);
+      this.groundGrass.setTileScale(1, 1);
+      const heroX = w < 860 ? w * 0.2 : w * 0.22;
+      this.heroSprite.setPosition(heroX, floorY + 2);
+      this.showcaseSlime.setPosition(w * 0.86, floorY + 2);
+      this.showcaseCoin.setPosition(w * 0.9, floorY - 110);
+    }
+    setHeroAge(age) {
+      this.currentAge = age;
+      if (this.heroSprite && this.heroSprite.scene) {
+        this.updateHeroVisual(age);
+      }
+    }
+    updateHeroVisual(age) {
+      if (!this.heroSprite) return;
+      if (age <= 13) {
+        this.heroSprite.stop();
+        this.heroSprite.setTexture("hero_child");
+        this.heroSprite.setScale(0.46);
+      } else if (age >= 15) {
+        this.heroSprite.setTexture("hero_teen_walk");
+        this.heroSprite.setScale(0.38);
+        this.heroSprite.play("hero_walk", true);
+      } else {
+        this.heroSprite.stop();
+        this.heroSprite.setTexture("hero_teen");
+        this.heroSprite.setScale(0.36);
+      }
+    }
+    celebrateRoll(tier) {
+      if (!this.heroSprite || !this.heroSprite.scene) return;
+      const x = this.heroSprite.x;
+      const y = this.heroSprite.y - 70;
+      const count = tier === "jackpot" ? 48 : tier === "lucky" ? 24 : 10;
+      spawnConfettiBurst(this, x, y, count, 30, 0);
+      if (tier === "jackpot" || tier === "lucky") {
+        spawnConfettiBurst(this, this.scale.width * 0.5, this.scale.height * 0.32, count, 30, 0);
+        this.tweens.add({
+          targets: this.heroSprite,
+          y: this.heroSprite.y - 26,
+          duration: 180,
+          yoyo: true,
+          ease: "Quad.easeOut"
+        });
+      }
+    }
+    update(_time, delta) {
+      const dt = delta / 1e3;
+      this.elapsedSec += dt;
+      const cam = this.cameras.main;
+      this.backdrop.frame(cam.scrollX, cam.scrollY, this.scale.width, this.scale.height, this.elapsedSec);
+      this.groundDirt.tilePositionX += dt * 45;
+      this.groundGrass.tilePositionX += dt * 45;
+      if (this.onTickCallback) {
+        this.onTickCallback(dt);
+      }
+    }
+  };
 
   // src/scenes/ActionScene.ts
   var ARENA_WIDTH = 1760;
@@ -2090,6 +2197,13 @@
   var ActionScene = class _ActionScene extends phaser_shim_default.Scene {
     constructor() {
       super("ActionScene");
+      // Round 17: the ability set that actually governs THIS battle —
+      // the hero's own abilities plus any ability embedded in the
+      // enshrined equipment he carries (init's equipAbilities). The
+      // hero profile itself is never polluted with equipment abilities:
+      // they exist only while the item is equipped, and every battle
+      // read of "abilities" in this scene goes through this merged set.
+      this.battleAbilities = [];
       this.bossSprite = null;
       this.boss = null;
       this.runtime = {
@@ -2293,7 +2407,11 @@
         stats: { ...sourceHero.stats },
         abilities: [...sourceHero.abilities]
       };
-      this.mods = abilityModifiers(this.hero.abilities);
+      this.battleAbilities = [...this.hero.abilities];
+      for (const id of data?.equipAbilities ?? []) {
+        if (!this.battleAbilities.includes(id)) this.battleAbilities.push(id);
+      }
+      this.mods = abilityModifiers(this.battleAbilities);
       this.callbacks = data?.callbacks ?? {
         onHudUpdate: () => {
         },
@@ -2638,7 +2756,7 @@
           const bossSprite = bObj;
           if (!bossSprite.active || !this.boss || this.finished) return;
           const pBody = this.player.body;
-          if (this.lungeTimer > 0 && this.hero.abilities.includes("invincibleDash")) {
+          if (this.lungeTimer > 0 && this.battleAbilities.includes("invincibleDash")) {
             if (!this.lungeHitSet.has(bossSprite)) {
               this.lungeHitSet.add(bossSprite);
               const { dmg } = this.computeDamage(MOVE_FACTOR.dashAttack, "dashAttack");
@@ -2758,7 +2876,7 @@
         this.battleStats[pick] += pick === "luck" ? 6 : 5;
         this.runtime.hp = Math.min(this.runtime.maxHp, this.runtime.hp + 20);
       }
-      this.mods = abilityModifiers(this.hero.abilities);
+      this.mods = abilityModifiers(this.battleAbilities);
       this.runtime.score += 200;
       this.hudSyncTimer = 0.08;
       spawnConfettiBurst(this, x, y, 16, 30, 1);
@@ -2837,7 +2955,7 @@
         this.spawnRing(sprite.x, cy, MOVE_TINT.charged);
         this.cameras.main.shake(100, 5e-3);
       }
-      if (this.hero.abilities.includes("vampireBlade") && this.runtime.hp > 0) {
+      if (this.battleAbilities.includes("vampireBlade") && this.runtime.hp > 0) {
         this.runtime.hp = Math.min(this.runtime.maxHp, this.runtime.hp + dmg * 0.05);
       }
       const knockDir = sprite.x >= this.player.x ? 1 : -1;
@@ -2906,7 +3024,7 @@
     }
     hurtPlayer(damage, sourceX, opts) {
       if (this.invulnTimer > 0 || this.finished) return;
-      if (this.lungeTimer > 0 && this.hero.abilities.includes("invincibleDash")) return;
+      if (this.lungeTimer > 0 && this.battleAbilities.includes("invincibleDash")) return;
       if (opts?.contact && this.mods.contactMul < 1 && Math.random() < 1 - this.mods.contactMul) {
         this.spawnPopup(this.player.x, this.player.y - 90, "\u56DE\u907F\uFF01", "#7dd3fc");
         return;
@@ -3311,7 +3429,7 @@
       return {
         stats: { ...this.battleStats },
         hpFrac: this.runtime.hp / Math.max(1, this.runtime.maxHp),
-        abilities: [...this.hero.abilities],
+        abilities: [...this.battleAbilities],
         onGround: pBody.blocked.down || pBody.touching.down,
         targetKind: boss.kind,
         targetDistX: distX,
@@ -3861,7 +3979,7 @@
       this.dashCd = 2.2;
       this.lungeHitSet.clear();
       audio.playSfx("dash", 0.55);
-      if (this.hero.abilities.includes("invincibleDash")) {
+      if (this.battleAbilities.includes("invincibleDash")) {
         this.invulnTimer = Math.max(this.invulnTimer, 0.3);
         if (this.boss && this.boss.hp / this.boss.maxHp <= 0.4) {
           this.announceMove("dash", "\u7121\u6575\u30C0\u30C3\u30B7\u30E5\uFF01", "#fb7185");
@@ -4371,7 +4489,7 @@
         body.setVelocityX(body.velocity.x * 0.72);
         if (Math.abs(body.velocity.x) < 12) body.setVelocityX(0);
       }
-      const maxJumps = this.hero.abilities.includes("doubleJump") ? 2 : 1;
+      const maxJumps = this.battleAbilities.includes("doubleJump") ? 2 : 1;
       if (input.jumpPressed) {
         if (onGround || this.airborneDebounce <= 4) {
           body.setVelocityY(this.jumpVelocity());
@@ -4585,7 +4703,7 @@
           this.damageBoss(dmg, move);
         }
       }
-      if (this.lungeTimer > 0 && !this.hero.abilities.includes("invincibleDash") && this.bossAlive() && this.bossSprite && this.boss) {
+      if (this.lungeTimer > 0 && !this.battleAbilities.includes("invincibleDash") && this.bossAlive() && this.bossSprite && this.boss) {
         if (!this.lungeHitSet.has(this.bossSprite) && Math.abs(this.bossSprite.x - this.player.x) < 140 && Math.abs(this.bossSprite.y - this.boss.centerOffY - (this.player.y - 60)) < 150) {
           this.lungeHitSet.add(this.bossSprite);
           const { dmg } = this.computeDamage(MOVE_FACTOR.dashAttack, "dashAttack");
@@ -4696,7 +4814,7 @@
         this.hpBars.fillStyle(this.boss.hp / this.boss.maxHp > 0.35 ? 4906624 : 15680580, 1);
         this.hpBars.fillRect(x, y, w * Math.max(0, this.boss.hp / this.boss.maxHp), 7);
       }
-      if (this.hero.abilities.includes("magnet")) {
+      if (this.battleAbilities.includes("magnet")) {
         const pullRadius = 210;
         const pullGroup = (grp) => {
           for (const obj of grp.getChildren()) {
@@ -4980,13 +5098,17 @@
       this.peakStats = null;
       this.modal = "none";
       // Round 14 shop state (mirrored from the controller): the wallet
-      // and item counts are persistent; equipment is the current hero's.
+      // and item counts are persistent. Round 17: equipment is the
+      // tomb's (inherited), mirrored alongside the tomb itself below.
       this.walletCoins = 0;
       this.herbCount = 0;
       this.powerCount = 0;
       this.equipWeapon = null;
       this.equipArmor = null;
       this.lastGachaText = "";
+      // Round 17: the tomb as mirrored from the controller (enshrined
+      // equipment, upkeep levels, gravestones) for the 聖墓 modal.
+      this.tomb = null;
       // Abilities the hero learned during the battle just fought
       // (names shown on the simple post-battle screen).
       this.battleGained = [];
@@ -5050,6 +5172,7 @@
       if (partial.powerCount !== void 0) this.powerCount = partial.powerCount;
       if (partial.equipWeapon !== void 0) this.equipWeapon = partial.equipWeapon;
       if (partial.equipArmor !== void 0) this.equipArmor = partial.equipArmor;
+      if (partial.tomb !== void 0) this.tomb = partial.tomb;
       if (partial.lastGachaText !== void 0) this.lastGachaText = partial.lastGachaText;
       if (partial.battleGained !== void 0) this.battleGained = partial.battleGained;
       if (partial.actionState !== void 0) this.actionState = partial.actionState;
@@ -5449,6 +5572,8 @@
         html += this.renderSettingsModal();
       } else if (this.modal === "shop") {
         html += this.renderShopModal();
+      } else if (this.modal === "tomb") {
+        html += this.renderTombModal();
       } else if (this.modal === "tutorial") {
         html += this.renderTutorialModal();
       } else if (this.modal === "confirmReset") {
@@ -5493,6 +5618,9 @@
             </button>
             <button id="btn-open-shop" class="btn-game btn-blue" style="font-size:clamp(14px,2.2vw,16px);padding:10px 18px;">
               \u30B7\u30E7\u30C3\u30D7\uFF08\u88C5\u5099\u30AC\u30C1\u30E3\u30FB\u30A2\u30A4\u30C6\u30E0\uFF09\u3000\u30B3\u30A4\u30F3 ${this.walletCoins}
+            </button>
+            <button id="btn-open-tomb" class="btn-game btn-purple" style="font-size:clamp(14px,2.2vw,16px);padding:10px 18px;">
+              \u8056\u5893\uFF08\u5F15\u304D\u7D99\u304E\u88C5\u5099\u30FB\u5893\u7891\u30FB\u6574\u5099\uFF09
             </button>
           </div>
           <div style="margin-top:10px;font-size:12px;font-weight:700;color:#7d4822;">
@@ -5902,6 +6030,12 @@
           <div>\u96E3\u6613\u5EA6\uFF1A \u8A2D\u5B9A${this.difficulty}</div>
           <div>\u6700\u9AD8\u30B9\u30B3\u30A2\uFF1A ${this.records.bestScore} \uFF0F \u901A\u7B97\u30AF\u30EA\u30A2\uFF1A ${this.records.clears}\u56DE</div>
         </div>
+        <div style="background:#eef2ff;border:3px solid #33415e;border-radius:14px;padding:10px 12px;font-size:13px;font-weight:800;color:#33415e;line-height:1.6;">
+          <div style="font-size:12px;font-weight:900;color:#5b6b9c;">\u8056\u5893\u306B\u7D0D\u3081\u3089\u308C\u305F\u88C5\u5099\uFF08\u6B21\u306E\u82F1\u96C4\u3078\u5F15\u304D\u7D99\u304E\uFF09</div>
+          <div>${this.equipLine("\u6B66\u5668", this.equipWeapon)}</div>
+          <div>${this.equipLine("\u9632\u5177", this.equipArmor)}</div>
+          <div style="font-size:11.5px;font-weight:700;">\u203B \u5F15\u304D\u7D99\u304C\u308C\u308B\u306E\u306F\u88C5\u5099\u30FB\u30A2\u30A4\u30C6\u30E0\u30FB\u8056\u5893\u3060\u3051\u3067\u3059\u3002\u7279\u6B8A\u80FD\u529B\u3068\u30B9\u30C6\u30FC\u30BF\u30B9\u306F\u5F15\u304D\u7D99\u304C\u308C\u307E\u305B\u3093\u3002</div>
+        </div>
       </div>`;
       return `
       <div class="modal-backdrop">
@@ -5924,6 +6058,9 @@
           ${handoverHtml}
           ${isClear && this.legendClear ? `<p style="font-weight:900;margin:8px 0 0;color:#b45309;font-size:17px;">\u4F1D\u8AAC\u9054\u6210\u3002100\u6B73\u306E\u9650\u754C\u3092\u6226\u3044\u629C\u304D\u307E\u3057\u305F</p>` : ""}
           <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-top:4px;">
+            <button id="btn-open-tomb" class="btn-game btn-slate interactive" style="font-size:15px;padding:10px;">
+              \u8056\u5893\u3092\u898B\u308B\uFF08\u5893\u7891\u30FB\u5F15\u304D\u7D99\u304E\u88C5\u5099\u30FB\u6574\u5099\uFF09
+            </button>
             <button id="btn-next-hero" class="btn-game btn-purple interactive" style="font-size:17px;padding:11px;">
               \u6B21\u306E\u82F1\u96C4\u306E\u5192\u967A\u3078\uFF0812\u6B73\u304B\u3089\uFF09
             </button>
@@ -5934,13 +6071,16 @@
     }
     // ---- Shop (round 14): equipment gacha + consumable items ----
     // Coins (earned from boss kills, kept in a persistent wallet) are
-    // spent here. The gacha draws a weapon or armor for the CURRENT
-    // hero: a stronger draw equips at once, a weaker/equal one is
-    // bought back for a few coins on the spot. Consumables are
-    // player-timed in battle (bottom-of-screen buttons), never
-    // auto-used.
+    // spent here. The gacha draws a weapon or armor: a stronger draw
+    // equips at once, a weaker/equal one is bought back for a few
+    // coins on the spot. Consumables are player-timed in battle
+    // (bottom-of-screen buttons), never auto-used. Round 17: drawn
+    // equipment is enshrined in the tomb and inherited by the next
+    // hero (see renderTombModal).
     equipLine(label, item) {
-      return item ? `${label}\uFF1A <b>${this.esc(item.name)}</b>\uFF08${equipRarityLabel(item.rarity)}\u30FB${equipEffectText(item)}\uFF09` : `${label}\uFF1A \u306A\u3057`;
+      if (!item) return `${label}\uFF1A \u306A\u3057`;
+      const abilityHtml = item.ability ? `<br/>\u3000\u2517 ${item.slot === "weapon" ? "\u6B66\u5668" : "\u9632\u5177"}\u306E\u80FD\u529B\uFF1A <b style="color:#b45309;">${this.esc(ABILITIES[item.ability].name)}</b>\uFF08\u88C5\u5099\u4E2D\u306E\u307F\u6709\u52B9\uFF09` : "";
+      return `${label}\uFF1A <b>${this.esc(item.name)}</b>\uFF08${equipRarityLabel(item.rarity)}\u30FB${equipEffectText(item)}\uFF09${abilityHtml}`;
     }
     renderShopModal() {
       const canGacha = this.walletCoins >= GACHA_COST;
@@ -5957,7 +6097,7 @@
               \u6240\u6301\u30B3\u30A4\u30F3\uFF1A <span style="color:#d62839;">${this.walletCoins}</span>
             </div>
             <div>
-              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u73FE\u5728\u306E\u88C5\u5099\uFF08\u3053\u306E\u82F1\u96C4\uFF09</div>
+              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u73FE\u5728\u306E\u88C5\u5099\uFF08\u8056\u5893\u306B\u7D0D\u3081\u3089\u308C\u3001\u6B21\u4E16\u4EE3\u306B\u3082\u5F15\u304D\u7D99\u304C\u308C\u308B\uFF09</div>
               <div style="font-size:13px;font-weight:800;color:#5c371c;line-height:1.6;margin-top:2px;">
                 ${this.equipLine("\u6B66\u5668", this.equipWeapon)}<br/>
                 ${this.equipLine("\u9632\u5177", this.equipArmor)}
@@ -5972,7 +6112,7 @@
               </div>
               ${gachaResultHtml}
               <div style="font-size:11.5px;font-weight:700;color:#7d4822;line-height:1.5;">
-                \u52B9\u679C\u306F\u63A7\u3048\u3081\u3067\u3059\u3002\u4ECA\u306E\u88C5\u5099\u3088\u308A\u5F31\u3044\u3082\u306E\u304C\u51FA\u305F\u3089\u3001\u305D\u306E\u5834\u3067\u8CB7\u3044\u53D6\u308A\u307E\u3059\u3002\u88C5\u5099\u306F\u3053\u306E\u82F1\u96C4\u306E\u5192\u967A\u306E\u9593\u3060\u3051\u6709\u52B9\u3067\u3059\u3002
+                \u52B9\u679C\u306F\u63A7\u3048\u3081\u3067\u3059\u3002\u4ECA\u306E\u88C5\u5099\u3088\u308A\u5F31\u3044\u3082\u306E\u304C\u51FA\u305F\u3089\u3001\u305D\u306E\u5834\u3067\u8CB7\u3044\u53D6\u308A\u307E\u3059\u3002\u88C5\u5099\u306F\u8056\u5893\u306B\u7D0D\u3081\u3089\u308C\u3001\u82F1\u96C4\u304C\u5012\u308C\u3066\u3082\u6B21\u306E\u82F1\u96C4\u304C\u53D7\u3051\u7D99\u304E\u307E\u3059\u3002\u6FC0\u30EC\u30A2\u306B\u306F\u3001\u3054\u304F\u7A00\u306B\u7279\u6B8A\u80FD\u529B\u304C\u5185\u5305\u3055\u308C\u3066\u3044\u307E\u3059\uFF08\u80FD\u529B\u306F\u305D\u306E\u88C5\u5099\u3092\u7740\u3051\u3066\u3044\u308B\u9593\u3060\u3051\u6709\u52B9\uFF09\u3002
               </div>
             </div>
             <div>
@@ -5983,6 +6123,84 @@
               </div>
               <div style="font-size:11.5px;font-weight:700;color:#7d4822;line-height:1.5;">
                 \u85AC\u8349\uFF1A HP\u3092\u5927\u304D\u304F\u56DE\u5FA9\u3002\u95D8\u6C17\u306E\u85AC\uFF1A \u305D\u306E\u6226\u95D8\u306E\u9593\u3001\u653B\u6483\u30A2\u30C3\u30D7\u3002\u3069\u3061\u3089\u3082\u81EA\u52D5\u3067\u306F\u4F7F\u308F\u308C\u307E\u305B\u3093\u3002\u6226\u95D8\u4E2D\u3001\u753B\u9762\u4E0B\u306E\u30DC\u30BF\u30F3\u3092\u81EA\u5206\u306E\u30BF\u30A4\u30DF\u30F3\u30B0\u3067\u62BC\u3057\u3066\u4F7F\u3044\u307E\u3059\u3002
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    }
+    // ---- 聖墓 (round 17, user) ----
+    // The tomb is the only inheritance channel: the enshrined weapon
+    // and armor (which the next hero starts with), the permanent
+    // upkeep levels bought with coins, and the gravestones of past
+    // heroes (records only). Abilities and stats are never inherited
+    // — the modal says so plainly, because that is the user's rule.
+    tombUpgradeRow(kind, effectNow) {
+      const t = this.tomb;
+      const def = TOMB_UPGRADES[kind];
+      const lv = t ? t.upgrades[kind] : 0;
+      const cost = tombUpgradeCost(kind, lv);
+      const btnId = kind === "goldOffering" ? "btn-tomb-gold" : kind === "keeperLamp" ? "btn-tomb-lamp" : "btn-tomb-excav";
+      const btn = cost === null ? `<button class="btn-game btn-slate btn-sm" disabled>\u6700\u5927\u30EC\u30D9\u30EB\u3067\u3059</button>` : `<button id="${btnId}" class="btn-game btn-gold btn-sm interactive" ${this.walletCoins >= cost ? "" : "disabled"}>\u6574\u5099\u3059\u308B\uFF08${cost} \u30B3\u30A4\u30F3\uFF09</button>`;
+      return `
+      <div style="background:#fffdf6;border:3px solid #4b2b14;border-radius:12px;padding:8px 10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:14px;font-weight:900;color:#4b2b14;">${def.name}\u3000Lv ${lv} / ${def.max}</span>
+          ${btn}
+        </div>
+        <div style="font-size:12px;font-weight:700;color:#7d4822;line-height:1.5;">${effectNow}</div>
+      </div>`;
+    }
+    renderTombModal() {
+      const t = this.tomb;
+      const goldLv = t ? t.upgrades.goldOffering : 0;
+      const lampLv = t ? t.upgrades.keeperLamp : 0;
+      const excLv = t ? t.upgrades.excavation : 0;
+      const stones = t ? [...t.gravestones].reverse() : [];
+      const stonesHtml = stones.length > 0 ? stones.map(
+        (g) => `
+          <div style="background:#eef2ff;border:3px solid #33415e;border-radius:12px;padding:7px 10px;font-size:12.5px;font-weight:800;color:#33415e;line-height:1.55;">
+            <span style="font-size:14px;font-weight:900;">${this.esc(g.name)}</span>
+            <span class="story-badge" style="font-size:11px;background:${g.outcome === "legend" ? "linear-gradient(180deg,#ffd84d,#f59e0b)" : "linear-gradient(180deg,#c7d2fe,#818cf8)"};">${g.outcome === "legend" ? "\u4F1D\u8AAC\u9054\u6210" : "\u6226\u6B7B"}</span><br/>
+            \u5230\u9054 ${g.age}\u6B73 \uFF0F \u6700\u5F8C\u306E\u76F8\u624B\uFF1A ${this.esc(g.bossName)}<br/>
+            \u7279\u6B8A\u80FD\u529B\uFF1A ${g.abilityNames.length > 0 ? g.abilityNames.map((n) => this.esc(n)).join("\u3001") : "\u306A\u3057"}<br/>
+            \u88C5\u5099\uFF1A \u6B66\u5668 ${g.weaponName ? this.esc(g.weaponName) : "\u306A\u3057"} \uFF0F \u9632\u5177 ${g.armorName ? this.esc(g.armorName) : "\u306A\u3057"}
+          </div>`
+      ).join("") : '<div style="font-size:12.5px;font-weight:700;color:#7d4822;">\u307E\u3060\u5893\u7891\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u82F1\u96C4\u306E\u5192\u967A\u304C\u7D42\u308F\u308B\u305F\u3073\u3001\u3053\u3053\u306B\u305D\u306E\u8A18\u9332\u304C\u523B\u307E\u308C\u307E\u3059\u3002</div>';
+      return `
+      <div class="modal-backdrop">
+        <div class="story-panel modal-card" style="max-width:440px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <h2 style="margin:0;font-size:20px;">\u8056\u5893</h2>
+            <button id="btn-close-modal" class="btn-game btn-slate btn-sm interactive">\u9589\u3058\u308B</button>
+          </div>
+          <div class="modal-scroll">
+            <div style="font-size:15px;font-weight:900;color:#5c371c;">
+              \u6240\u6301\u30B3\u30A4\u30F3\uFF1A <span style="color:#d62839;">${this.walletCoins}</span>
+            </div>
+            <div>
+              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u7D0D\u3081\u3089\u308C\u305F\u88C5\u5099\uFF08\u6B21\u306E\u82F1\u96C4\u304C\u6700\u521D\u304B\u3089\u88C5\u5099\u3059\u308B\uFF09</div>
+              <div style="font-size:13px;font-weight:800;color:#5c371c;line-height:1.6;margin-top:2px;">
+                ${this.equipLine("\u6B66\u5668", this.equipWeapon)}<br/>
+                ${this.equipLine("\u9632\u5177", this.equipArmor)}
+              </div>
+              <div style="font-size:11.5px;font-weight:700;color:#7d4822;line-height:1.5;">
+                \u5F15\u304D\u7D99\u304C\u308C\u308B\u306E\u306F\u88C5\u5099\u30FB\u30A2\u30A4\u30C6\u30E0\u30FB\u8056\u5893\u306E\u6574\u5099\u3060\u3051\u3067\u3059\u3002<b>\u7279\u6B8A\u80FD\u529B\u3068\u30B9\u30C6\u30FC\u30BF\u30B9\u306F\u5F15\u304D\u7D99\u304C\u308C\u307E\u305B\u3093</b>\u2014\u2014\u6B21\u306E\u82F1\u96C4\u306E\u5F37\u3055\u306F\u3001\u305D\u306E\u4E16\u4EE3\u306E\u30B9\u30ED\u30C3\u30C8\u3067\u6C7A\u307E\u308A\u307E\u3059\u3002\u305F\u3060\u3057\u6B66\u5668\u306B\u5185\u5305\u3055\u308C\u305F\u80FD\u529B\u306F\u3001\u6B66\u5668\u3068\u4E00\u7DD2\u306B\u65C5\u3092\u3057\u307E\u3059\u3002
+              </div>
+            </div>
+            <div>
+              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u8056\u5893\u306E\u6574\u5099\uFF08\u30B3\u30A4\u30F3\u3067\u8CB7\u3046\u6C38\u7D9A\u5F37\u5316\uFF09</div>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
+                ${this.tombUpgradeRow("goldOffering", `\u30DC\u30B9\u6483\u7834\u306E\u30B3\u30A4\u30F3\u7372\u5F97\u304C +10% / Lv \u5897\u3048\u307E\u3059\uFF08\u73FE\u5728 +${Math.round((tombCoinMultiplier(goldLv) - 1) * 100)}%\uFF09\u3002`)}
+                ${this.tombUpgradeRow("keeperLamp", `\u5192\u967A\u306E\u306F\u3058\u307E\u308A\u306B\u3001\u5893\u5B88\u304C\u85AC\u8349\u3092 Lv \u306E\u6570\u3060\u3051\u7F6E\u3044\u3066\u3044\u304D\u307E\u3059\uFF08\u73FE\u5728 ${lampLv} \u500B\uFF09\u3002`)}
+                ${this.tombUpgradeRow("excavation", `\u6FC0\u30EC\u30A2\u88C5\u5099\u304C\u80FD\u529B\u3092\u5185\u5305\u3059\u308B\u78BA\u7387\u304C 25% + 8% / Lv \u306B\u306A\u308A\u307E\u3059\uFF08\u73FE\u5728 ${Math.round(equipAbilityChance(excLv) * 100)}%\uFF09\u3002`)}
+              </div>
+            </div>
+            <div>
+              <div style="font-size:12px;font-weight:900;color:#8c6239;">\u5893\u7891\uFF08\u76F4\u8FD1\u306E\u82F1\u96C4\u305F\u3061\uFF09</div>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
+                ${stonesHtml}
               </div>
             </div>
           </div>
@@ -6020,7 +6238,7 @@
         <div class="story-panel modal-card" style="max-width:400px;text-align:center;">
           <h2 style="margin:0;font-size:20px;color:#b91c1c;">\u672C\u5F53\u306B\u524A\u9664\u3057\u307E\u3059\u304B\uFF1F</h2>
           <p style="margin:0;font-size:13.5px;font-weight:700;color:#5c371c;line-height:1.6;">
-            \u8A18\u9332\u30FB\u30B3\u30A4\u30F3\u30FB\u30A2\u30A4\u30C6\u30E0\u30FB\u8A2D\u5B9A\u306A\u3069\u3001\u30D7\u30EC\u30A4\u30E4\u30FC\u30C7\u30FC\u30BF\u3092<b>\u5168\u3066</b>\u524A\u9664\u3057\u307E\u3059\u3002\u5143\u306B\u306F\u623B\u305B\u307E\u305B\u3093\u3002
+            \u8A18\u9332\u30FB\u30B3\u30A4\u30F3\u30FB\u30A2\u30A4\u30C6\u30E0\u30FB\u8056\u5893\uFF08\u88C5\u5099\u30FB\u6574\u5099\u30FB\u5893\u7891\uFF09\u30FB\u8A2D\u5B9A\u306A\u3069\u3001\u30D7\u30EC\u30A4\u30E4\u30FC\u30C7\u30FC\u30BF\u3092<b>\u5168\u3066</b>\u524A\u9664\u3057\u307E\u3059\u3002\u5143\u306B\u306F\u623B\u305B\u307E\u305B\u3093\u3002
           </p>
           <div style="display:flex;flex-direction:column;gap:8px;">
             <button id="btn-confirm-reset" class="btn-game interactive" style="background:linear-gradient(180deg,#f87171,#b91c1c);color:#fff;font-size:16px;padding:11px;">\u5168\u3066\u524A\u9664\u3059\u308B</button>
@@ -6086,6 +6304,10 @@
       on("btn-settings-reset", () => this.setState({ modal: "confirmReset" }));
       on("btn-confirm-reset", () => this.cb.onResetAll());
       on("btn-open-shop", () => this.cb.onOpenShop());
+      on("btn-open-tomb", () => this.cb.onOpenTomb());
+      on("btn-tomb-gold", () => this.cb.onBuyTombUpgrade("goldOffering"));
+      on("btn-tomb-lamp", () => this.cb.onBuyTombUpgrade("keeperLamp"));
+      on("btn-tomb-excav", () => this.cb.onBuyTombUpgrade("excavation"));
       on("btn-gacha-weapon", () => this.cb.onGacha("weapon"));
       on("btn-gacha-armor", () => this.cb.onGacha("armor"));
       on("btn-buy-herb", () => this.cb.onBuyItem("herb"));
@@ -6129,10 +6351,19 @@
       this.currentHero = createNewbornHero(0);
       this.records = { bestScore: 0, clears: 0, totalRebirths: 0 };
       // Round 14 shop: persistent wallet (coins / consumables /
-      // tutorial flag) + the current hero's equipment (per-run: a new
-      // hero starts unequipped; gear lives and dies with his run).
+      // tutorial flag).
       this.shop = { coins: 0, herbs: 0, powerPotions: 0, tutorialSeen: false };
-      this.equipment = { weapon: null, armor: null };
+      // Round 17 聖墓: the enshrined equipment + tomb upkeep levels +
+      // gravestone records, all persistent (tomb_v1). Equipment is no
+      // longer per-run: what a hero equips is enshrined at once and the
+      // NEXT hero starts with it. Abilities and stats are never stored
+      // here — inheritance is equipment, items and the tomb only.
+      this.tomb = {
+        weapon: null,
+        armor: null,
+        upgrades: { goldOffering: 0, keeperLamp: 0, excavation: 0 },
+        gravestones: []
+      };
       // Ability snapshot at battle start, diffed at battle end so the
       // simple post-battle screen can name any 技 learned in that
       // battle (round 14). Abilities are slot drops today, so the diff
@@ -6219,6 +6450,13 @@
         },
         onGacha: (slot) => this.gacha(slot),
         onBuyItem: (kind) => this.buyItem(kind),
+        onOpenTomb: () => {
+          audio.unlock();
+          audio.playSfx("click");
+          this.pushShopState();
+          this.ui.setState({ modal: "tomb" });
+        },
+        onBuyTombUpgrade: (kind) => this.buyTombUpgrade(kind),
         onUseItem: (kind) => this.useItem(kind),
         onTutorialClose: () => {
           audio.playSfx("click");
@@ -6338,12 +6576,13 @@
       void this.hydratePersistentState();
     }
     async hydratePersistentState() {
-      const [recs, frontier, audioSettings, displaySettings, shop] = await Promise.all([
+      const [recs, frontier, audioSettings, displaySettings, shop, tomb] = await Promise.all([
         loadRecords(),
         loadFrontierStage(),
         loadAudioSettings(),
         loadDisplaySettings(),
-        loadShopData()
+        loadShopData(),
+        loadTombData()
       ]);
       this.records = recs;
       this.rebirths = recs.totalRebirths;
@@ -6352,6 +6591,7 @@
       this.sfxOn = audioSettings.sfxOn;
       this.cutinOn = displaySettings.cutinOn;
       this.shop = shop;
+      this.tomb = tomb;
       audio.setBgmMuted(!this.bgmOn);
       audio.setSfxMuted(!this.sfxOn);
       this.pushShopState();
@@ -6371,32 +6611,44 @@
       void saveDifficulty(this.difficulty);
     }
     // ---- Round 14 shop: wallet, equipment gacha, battle items ----
-    /** Mirror the wallet / inventory / equipment into the UI. */
+    /** Mirror the wallet / inventory / enshrined equipment / tomb
+     *  into the UI. */
     pushShopState() {
       this.ui.setState({
         walletCoins: this.shop.coins,
         herbCount: this.shop.herbs,
         powerCount: this.shop.powerPotions,
-        equipWeapon: this.equipment.weapon,
-        equipArmor: this.equipment.armor
+        equipWeapon: this.tomb.weapon,
+        equipArmor: this.tomb.armor,
+        tomb: this.tomb
       });
     }
     saveShop() {
       void saveShopData(this.shop);
     }
+    saveTomb() {
+      void saveTombData(this.tomb);
+    }
     /** Equipment gacha: pay GACHA_COST, draw for the slot. A stronger
-     *  item equips immediately; a weaker/equal one is bought back on
-     *  the spot for GACHA_SELLBACK, so a pull is never a total loss. */
+     *  item equips immediately — and (round 17) is enshrined in the
+     *  tomb at once, so it outlives this hero. A weaker/equal draw is
+     *  bought back on the spot for GACHA_SELLBACK, so a pull is never
+     *  a total loss; an item replaced by a stronger draw is simply
+     *  retired (no sellback — the sellback is only for draws that
+     *  never got equipped). Epic draws can carry an embedded ability
+     *  (chance raised by the tomb's 発掘の心得）; the ability belongs
+     *  to the item and is named in the result text. */
     gacha(slot) {
       if (this.shop.coins < GACHA_COST) return;
       audio.unlock();
       this.shop.coins -= GACHA_COST;
-      const item = rollEquipment(slot);
-      const current = this.equipment[slot];
+      const item = rollEquipment(slot, Math.random, equipAbilityChance(this.tomb.upgrades.excavation));
+      const current = this.tomb[slot];
       if (!current || equipPower(item) > equipPower(current)) {
-        this.equipment[slot] = item;
+        this.tomb = { ...this.tomb, [slot]: item };
+        this.saveTomb();
         this.ui.setState({
-          lastGachaText: `${item.name}\uFF08${item.rarity === "epic" ? "\u6FC0\u30EC\u30A2" : item.rarity === "rare" ? "\u30EC\u30A2" : "\u901A\u5E38"}\uFF09\u3092\u624B\u306B\u5165\u308C\u3066\u88C5\u5099\u3057\u305F\uFF01`
+          lastGachaText: `${item.name}\uFF08${item.rarity === "epic" ? "\u6FC0\u30EC\u30A2" : item.rarity === "rare" ? "\u30EC\u30A2" : "\u901A\u5E38"}\uFF09\u3092\u624B\u306B\u5165\u308C\u3066\u88C5\u5099\u3057\u305F\uFF01${item.ability ? ` \u80FD\u529B\u300C${ABILITIES[item.ability].name}\u300D\u3092\u5185\u5305\u3057\u3066\u3044\u308B\uFF01` : ""} \u8056\u5893\u306B\u7D0D\u3081\u3089\u308C\u3001\u6B21\u306E\u82F1\u96C4\u306B\u3082\u5F15\u304D\u7D99\u304C\u308C\u308B\u3002`
         });
         audio.playSfx(item.rarity === "common" ? "roll_lucky" : "jackpot", 0.6);
       } else {
@@ -6407,6 +6659,42 @@
         audio.playSfx("roll_normal", 0.5);
       }
       this.saveShop();
+      this.pushShopState();
+    }
+    /** 聖墓の整備: spend coins on a permanent tomb upkeep level.
+     *  The purchase is pure wallet + tomb state — no battle-system
+     *  hooks (the lamp grants its herbs at run start, the offering
+     *  multiplies coin credits, excavation feeds the gacha roll). */
+    buyTombUpgrade(kind) {
+      const cost = tombUpgradeCost(kind, this.tomb.upgrades[kind]);
+      if (cost === null || this.shop.coins < cost) return;
+      audio.unlock();
+      this.shop.coins -= cost;
+      this.tomb = {
+        ...this.tomb,
+        upgrades: { ...this.tomb.upgrades, [kind]: this.tomb.upgrades[kind] + 1 }
+      };
+      this.saveShop();
+      this.saveTomb();
+      audio.playSfx("roll_lucky", 0.55);
+      this.pushShopState();
+    }
+    /** Carve a finished run into the tomb (round 17). A record only —
+     *  gravestones never feed back into gameplay. Called exactly once
+     *  per run end: on death (onGameOver) and on legend completion
+     *  (the age-100 clear in onStageClear). */
+    recordGravestone(hero, outcome, bossName) {
+      const record = {
+        name: hero.name,
+        age: hero.age,
+        bossName,
+        abilityNames: hero.abilities.map((a) => ABILITIES[a].name),
+        weaponName: this.tomb.weapon?.name ?? null,
+        armorName: this.tomb.armor?.name ?? null,
+        outcome
+      };
+      this.tomb = { ...this.tomb, gravestones: appendGravestone(this.tomb.gravestones, record) };
+      this.saveTomb();
       this.pushShopState();
     }
     buyItem(kind) {
@@ -6465,7 +6753,12 @@
       this.rebirths = 0;
       this.frontierStage = 0;
       this.shop = { coins: 0, herbs: 0, powerPotions: 0, tutorialSeen: false };
-      this.equipment = { weapon: null, armor: null };
+      this.tomb = {
+        weapon: null,
+        armor: null,
+        upgrades: { goldOffering: 0, keeperLamp: 0, excavation: 0 },
+        gravestones: []
+      };
       this.currentHero = createNewbornHero(0);
       this.generation = 1;
       this.peakStats = null;
@@ -6665,7 +6958,11 @@
         audio.playSfx("click");
       }
       this.currentHero = createNewbornHero(this.rebirths);
-      this.equipment = { weapon: null, armor: null };
+      const lampHerbs = keeperLampHerbs(this.tomb.upgrades.keeperLamp);
+      if (lampHerbs > 0) {
+        this.shop.herbs += lampHerbs;
+        this.saveShop();
+      }
       this.tutorialBeforeDecline = false;
       this.screen = "raising";
       this.paused = false;
@@ -6863,12 +7160,16 @@
         speed: this.speed,
         difficulty: this.difficulty,
         cutin: this.cutinOn,
-        // Round 14: the current hero's equipment bonuses (battle-local).
+        // Round 14/17: the enshrined equipment's bonuses (battle-local)
+        // plus any abilities embedded in the items — active for this
+        // battle only, merged by the scene into its battle ability
+        // set; the hero's own ability list is never touched.
         equip: {
-          atk: this.equipment.weapon?.atk ?? 0,
-          def: this.equipment.armor?.def ?? 0,
-          hp: this.equipment.armor?.hp ?? 0
+          atk: this.tomb.weapon?.atk ?? 0,
+          def: this.tomb.armor?.def ?? 0,
+          hp: this.tomb.armor?.hp ?? 0
         },
+        equipAbilities: equipAbilityIds(this.tomb),
         callbacks: {
           onHudUpdate: (st, activeHero) => {
             this.lastScore = st.score;
@@ -6903,6 +7204,7 @@
               this.nextAge = activeHero.age;
               this.pendingDecline = null;
               this.nextHero = null;
+              this.recordGravestone(activeHero, "legend", st.bossName);
             } else {
               this.legendClear = false;
               this.nextAge = nextAgeAfter(activeHero.age);
@@ -6910,7 +7212,7 @@
               this.pendingDecline = { fromAge: activeHero.age, toAge: this.nextAge };
               this.nextHero = null;
             }
-            this.shop.coins += st.coins;
+            this.shop.coins += tombCoinCredit(st.coins, this.tomb.upgrades.goldOffering);
             this.saveShop();
             const gainedNames = activeHero.abilities.filter((a) => !this.abilitiesAtBattleStart.includes(a)).map((a) => ABILITIES[a].name);
             this.ui.setState({
@@ -6941,8 +7243,9 @@
               totalRebirths: Math.max(this.records.totalRebirths, this.rebirths)
             };
             void saveRecords(this.records);
-            this.shop.coins += st.coins;
+            this.shop.coins += tombCoinCredit(st.coins, this.tomb.upgrades.goldOffering);
             this.saveShop();
+            this.recordGravestone(activeHero, "death", st.bossName);
             this.ui.setState({
               screen: "gameover",
               hero: activeHero,
@@ -7040,8 +7343,17 @@
               herbs: controller.shop.herbs,
               powerPotions: controller.shop.powerPotions,
               tutorialSeen: controller.shop.tutorialSeen,
-              weapon: controller.equipment.weapon?.name ?? null,
-              armor: controller.equipment.armor?.name ?? null
+              weapon: controller.tomb.weapon?.name ?? null,
+              armor: controller.tomb.armor?.name ?? null
+            },
+            // Round 17: tomb state for flow verification.
+            tomb: {
+              weapon: controller.tomb.weapon?.name ?? null,
+              weaponAbility: controller.tomb.weapon?.ability ?? null,
+              armor: controller.tomb.armor?.name ?? null,
+              armorAbility: controller.tomb.armor?.ability ?? null,
+              upgrades: { ...controller.tomb.upgrades },
+              gravestones: controller.tomb.gravestones.map((g) => ({ ...g, abilityNames: [...g.abilityNames] }))
             },
             player: {
               x: dbg?.x ?? 0,
