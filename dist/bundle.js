@@ -1003,17 +1003,6 @@
   var MAX_STAGE = 9;
   var PEAK_AGE = 20;
   var START_AGE = 12;
-  function agingMultiplier(age) {
-    if (age <= 20) return { stats: 1, luck: 1 };
-    if (age <= 30) return { stats: 0.9485, luck: 0.9798 };
-    if (age <= 40) return { stats: 0.8763, luck: 0.9596 };
-    if (age <= 50) return { stats: 0.7835, luck: 0.9293 };
-    if (age <= 60) return { stats: 0.6701, luck: 0.9091 };
-    if (age <= 70) return { stats: 0.5361, luck: 0.8889 };
-    if (age <= 80) return { stats: 0.4124, luck: 0.8687 };
-    if (age <= 90) return { stats: 0.3196, luck: 0.8485 };
-    return { stats: 0.24, luck: 0.8283 };
-  }
   function ageLadderIndex(age) {
     let idx = -1;
     for (let i = 0; i < AGE_LADDER.length; i++) {
@@ -1903,20 +1892,25 @@
     spd: 1.15,
     jmp: 1.1,
     luck: 1
-    // luck uses the luck ratio instead of the stats ratio
+    // luck uses its own gentle percent formula (see above)
   };
+  var DECLINE_PERCENT_CAP = 35;
+  function rollDeclinePercent(key, modsDeclineMul, rng = Math.random) {
+    const r = rng();
+    const base = key === "luck" ? 1 + 5 * r * r : 10 + 20 * r * r;
+    const pct = Math.round(base * DECLINE_WEIGHTS[key] * modsDeclineMul);
+    return Math.min(DECLINE_PERCENT_CAP, Math.max(1, pct));
+  }
   function rollDeclineYear(hero, fromAge, toAge, rng = Math.random) {
-    const from = agingMultiplier(fromAge);
-    const to = agingMultiplier(toAge);
-    const statsRatio = to.stats / from.stats;
-    const luckRatio = to.luck / from.luck;
     const mods = abilityModifiers(hero.abilities);
     const deltas = { hp: 0, atk: 0, def: 0, spd: 0, jmp: 0, luck: 0 };
+    const declinePercents = { hp: 0, atk: 0, def: 0, spd: 0, jmp: 0, luck: 0 };
     for (const k of STAT_KEYS) {
-      const ratio = k === "luck" ? luckRatio : statsRatio;
-      const base = hero.stats[k] * (1 - ratio) * DECLINE_WEIGHTS[k];
-      const loss = Math.round(base * (0.5 + rng() * 0.95) * mods.declineMul);
-      deltas[k] = -Math.min(hero.stats[k] - 1, Math.max(0, loss));
+      const pct = rollDeclinePercent(k, mods.declineMul, rng);
+      declinePercents[k] = pct;
+      const rawLoss = Math.round(hero.stats[k] * pct / 100);
+      const loss = k === "luck" ? rawLoss : Math.max(1, rawLoss);
+      deltas[k] = -Math.min(hero.stats[k] - 1, loss);
     }
     const gainedId = rollAbilityLottery(hero, rng);
     const newAbility = gainedId ? ABILITIES[gainedId] : void 0;
@@ -1944,10 +1938,11 @@
       // count exact through every decline.
       bossesBeaten: bossesBeatenOf(hero)
     };
-    const totalLoss = STAT_KEYS.reduce((sum, k) => sum + Math.abs(deltas[k]), 0);
+    const maxPct = Math.max(...STAT_KEYS.map((k) => declinePercents[k]));
+    const meanPct = STAT_KEYS.reduce((sum, k) => sum + declinePercents[k], 0) / STAT_KEYS.length;
     let headline = `${toAge}\u6B73\u306B\u306A\u3063\u305F\u3002\u8870\u3048\u304C\u5FCD\u3073\u5BC4\u308B`;
-    if (totalLoss >= 60) headline = `${toAge}\u6B73\u2026\u5927\u304D\u306A\u8870\u3048\u304C\u8972\u3063\u305F`;
-    else if (totalLoss <= 18) headline = `${toAge}\u6B73\u306B\u306A\u3063\u305F\u3002\u307E\u3060\u307E\u3060\u8E0F\u3093\u5F35\u3063\u3066\u3044\u308B`;
+    if (maxPct >= 25) headline = `${toAge}\u6B73\u2026\u5927\u304D\u306A\u8870\u3048\u304C\u8972\u3063\u305F`;
+    else if (meanPct <= 10) headline = `${toAge}\u6B73\u306B\u306A\u3063\u305F\u3002\u307E\u3060\u307E\u3060\u8E0F\u3093\u5F35\u3063\u3066\u3044\u308B`;
     if (newAbility) {
       headline = `\u8870\u3048\u306E\u4E2D\u3067\u3001\u7279\u6B8A\u80FD\u529B\u300C${newAbility.name}\u300D\u304C\u767A\u73FE\u3057\u305F\uFF01\uFF01`;
     }
@@ -1958,6 +1953,7 @@
         tier: newAbility ? "jackpot" : "normal",
         values: { ...deltas },
         statDeltas: deltas,
+        declinePercents,
         newAbility,
         headline
       }
@@ -5038,7 +5034,7 @@
           window.clearTimeout(this.spinTimer);
           this.spinTimer = null;
         }
-        this.spinDisplay = { ...this.lastRoll.values };
+        this.spinDisplay = { ...this.rollDisplayValues(this.lastRoll) };
         for (const k of STAT_KEYS) this.spinLocked[k] = true;
         audio.stopSynth();
         this.updateCellDomOnly();
@@ -5086,7 +5082,7 @@
         this.spinLocked = { hp: false, atk: false, def: false, spd: false, jmp: false, luck: false };
       }
       if (!this.spinning && this.lastRoll && !(this.screen === "decline" && !this.declineDone)) {
-        this.spinDisplay = { ...this.lastRoll.values };
+        this.spinDisplay = { ...this.rollDisplayValues(this.lastRoll) };
         for (const k of STAT_KEYS) this.spinLocked[k] = true;
       }
       this.manageSpinAnim();
@@ -5185,10 +5181,11 @@
       STAT_KEYS.forEach((k, i) => {
         const wasLocked = this.spinLocked[k];
         if (elapsed >= _GameUI.LOCK_TIMES[i]) {
-          this.spinDisplay[k] = this.lastRoll.values[k];
+          const finalV = this.rollDisplayValues(this.lastRoll)[k];
+          this.spinDisplay[k] = finalV;
           this.spinLocked[k] = true;
           if (!wasLocked) {
-            const big = this.isBigValue(k, this.lastRoll.values[k]);
+            const big = this.isBigValue(k, finalV);
             audio.synthLock(i, big, decline);
             this.fxCellLock(k, big, decline);
           }
@@ -5196,9 +5193,10 @@
           allLocked = false;
           const remain = _GameUI.LOCK_TIMES[i] - elapsed;
           if (remain > 260 || this.spinTickCount % 2 === 0) {
-            const target = Math.abs(this.lastRoll.values[k]);
+            const finalV = this.rollDisplayValues(this.lastRoll)[k];
+            const target = Math.abs(finalV);
             const roll = Math.floor(Math.random() * (target + 5));
-            this.spinDisplay[k] = this.lastRoll.values[k] < 0 ? -roll : roll;
+            this.spinDisplay[k] = finalV < 0 ? -roll : roll;
           }
           this.spinLocked[k] = false;
         }
@@ -5321,7 +5319,7 @@
         return;
       }
       if (decline) {
-        const bigLoss = STAT_KEYS.some((k) => this.isBigValue(k, roll.values[k]) && roll.values[k] < 0);
+        const bigLoss = roll.declinePercents ? STAT_KEYS.some((k) => roll.declinePercents[k] >= 25) : STAT_KEYS.some((k) => this.isBigValue(k, roll.values[k]) && roll.values[k] < 0);
         this.fxDeclineThud();
         this.fxFlash("dark");
         audio.synthDeclineEnd(bigLoss);
@@ -5343,10 +5341,31 @@
         this.fxConfetti(10, ["#ffd84d", "#fff3b0"]);
       }
     }
+    // Round 16: what the slot tiles actually show for a roll. Growth
+    // rolls show their absolute values; DECLINE rolls show the drawn
+    // loss PERCENTS (as negative numbers, e.g. -17 for -17%) — the
+    // absolute deltas stay in values/statDeltas for every other
+    // display (result screen, stat strips).
+    rollDisplayValues(roll) {
+      if (!roll.declinePercents) return { ...roll.values };
+      const out = { ...roll.values };
+      for (const k of STAT_KEYS) out[k] = -roll.declinePercents[k];
+      return out;
+    }
+    /** True while the tiles are showing a decline roll's percents. */
+    declineDisplay() {
+      return this.screen === "decline" && !!this.lastRoll?.declinePercents;
+    }
     isBigValue(key, v) {
+      if (this.declineDisplay()) return Math.abs(v) >= 25;
       return key === "hp" ? Math.abs(v) >= 9 : Math.abs(v) >= 4;
     }
     fmtSpinValue(v) {
+      if (this.declineDisplay()) {
+        if (v < 0) return `-${Math.abs(v)}%`;
+        if (v > 0) return `${v}%`;
+        return "0%";
+      }
       if (v > 0) return `+${v}`;
       if (v < 0) return `-${Math.abs(v)}`;
       return "0";
@@ -5637,7 +5656,7 @@
             \u8870\u3048\u306E\u30B9\u30ED\u30C3\u30C8\u3092\u56DE\u3059
           </button>
           <div style="font-size:12px;font-weight:700;color:#e8ecf7;text-align:center;line-height:1.5;">
-            6\u3064\u306E\u80FD\u529B\u3059\u3079\u3066\u306B\u4E0B\u304C\u308A\u5E45\u304C\u51FA\u307E\u3059\u3002\u3054\u304F\u7A00\u306B\u3001\u8870\u3048\u306E\u4E2D\u3067\u7279\u6B8A\u80FD\u529B\u304C\u767A\u73FE\u3057\u307E\u3059
+            6\u3064\u306E\u80FD\u529B\u3059\u3079\u3066\u304C\u5272\u5408\u3067\u4E0B\u304C\u308A\u307E\u3059\uFF081\u301C3\u5272\u307B\u3069\uFF09\u3002\u3054\u304F\u7A00\u306B\u3001\u8870\u3048\u306E\u4E2D\u3067\u7279\u6B8A\u80FD\u529B\u304C\u767A\u73FE\u3057\u307E\u3059
           </div>
         </div>`;
       return `
