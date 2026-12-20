@@ -1083,20 +1083,18 @@
   function shouldRecoverFromStuck(input) {
     return input.enemiesAlive > 0 && !input.busy && input.elapsedSec >= 2.5 && input.movedPx < 6;
   }
-  function baseFramingZoom(viewWpx, viewHpx) {
-    return Math.min(1.15, Math.max(0.56, Math.min(viewWpx / 1200, viewHpx / 680)));
+  function arenaFramingZoom(viewWpx, worldW) {
+    if (viewWpx <= 0 || worldW <= 0) return 1;
+    return viewWpx / worldW;
   }
-  function combatFramingZoom(viewWpx, viewHpx, distXPx, worldW, bigMove = false) {
-    const base = baseFramingZoom(viewWpx, viewHpx);
-    const margin = bigMove ? 980 : 720;
-    const fitW = Math.min(worldW, Math.max(1020, distXPx + margin));
-    const fit = Math.min(viewWpx / fitW, viewHpx / 720);
-    const cap = bigMove ? base : Math.min(1.15, Math.max(base, Math.min(viewWpx / 1020, viewHpx / 620)));
-    return Math.min(1.15, Math.max(0.42, Math.min(cap, fit)));
+  var GROUND_SCREEN_FRAC = 0.78;
+  function arenaViewCenterY(groundY, viewH) {
+    return groundY - viewH * (GROUND_SCREEN_FRAC - 0.5);
   }
-  function clampViewCenter(center, viewSize, worldSize) {
-    if (viewSize >= worldSize) return worldSize / 2;
-    return Math.min(worldSize - viewSize / 2, Math.max(viewSize / 2, center));
+  var READABLE_REF_ZOOM = 0.42;
+  function readableScale(zoom) {
+    if (zoom <= 0) return 1;
+    return Math.min(2, Math.max(1, READABLE_REF_ZOOM / zoom));
   }
   function meleeConnects(hitY, bodyTop, bodyBottom) {
     return hitY >= bodyTop - 56 && hitY <= bodyBottom + 24;
@@ -2300,9 +2298,20 @@
       // continuous airborne stretch (the held-up-by-geometry detector).
       this.lastDamageAtSec = 0;
       this.airborneSinceSec = null;
-      // Round 7 camera: smoothed framing centre (the framing zoom itself
-      // is recomputed per frame by combatFramingZoom).
-      this.camCenterSm = { x: 0, y: 0 };
+      // Round 18 camera: FIXED whole-arena framing — the centre is the
+      // arena centre, the zoom a pure function of screen size (see
+      // updateCameraFraming). camCenter is kept as a plain field so the
+      // backdrop framing and the resize hook share one source.
+      this.camCenter = { x: 0, y: 0 };
+      // Readability compensation for the fixed zoom (readableScale):
+      // applied to the boss mode label, telegraph strokes, popups, the
+      // boss HP bar and the cut-in so their screen size survives the
+      // much smaller portrait zoom. Sprites/physics are NOT scaled.
+      this.uiScale = 1;
+      // The dirt band under the grass: in portrait the fixed framing
+      // sees far below the world, so its height is stretched to the
+      // view bottom every frame (buildStage stores the tile here).
+      this.groundDirt = null;
       // Battle-local stats (round 6): golden boosters raise THESE, never
       // this.hero.stats. The hero record that flows back to main.ts (and
       // into the result screen / peak snapshot comparison) therefore only
@@ -2517,7 +2526,8 @@
       this.anchorTime = 0;
       this.lastDamageAtSec = 0;
       this.airborneSinceSec = null;
-      this.camCenterSm = { x: 220, y: GROUND_Y - 200 };
+      this.camCenter = { x: ARENA_WIDTH / 2, y: GROUND_Y - 200 };
+      this.groundDirt = null;
       this.reviveUsed = false;
       this.regenAcc = 0;
       this.defeatTimer = -1;
@@ -2574,6 +2584,7 @@
       const dirt = this.add.tileSprite(0, GROUND_Y, ARENA_WIDTH, dirtH, "ground_dirt").setOrigin(0, 0).setDepth(-4);
       dirt.setTileScale(0.36, 0.36);
       dirt.setTint(theme.ground);
+      this.groundDirt = dirt;
       this.add.tileSprite(0, GROUND_Y - 6, ARENA_WIDTH, 32, "grass_strip").setOrigin(0, 0).setDepth(-3).setTint(theme.ground);
       const col = this.add.zone(ARENA_WIDTH / 2, GROUND_Y + 40, ARENA_WIDTH, 80);
       this.physics.add.existing(col, true);
@@ -2808,7 +2819,7 @@
       });
     }
     setupCamera() {
-      this.camCenterSm = { x: this.player.x, y: GROUND_Y - 200 };
+      this.camCenter = { x: ARENA_WIDTH / 2, y: GROUND_Y - 200 };
       this.updateCameraZoom();
       this.updateCameraFraming(1);
     }
@@ -2817,36 +2828,43 @@
         this.updateCameraFraming(0);
       }
     }
-    // Keep hero AND boss in frame: zoom out as they separate (toward
-    // the whole 1760px arena) and centre on their midpoint. The zoom
-    // is situation-aware (round 7, player's direction): wide when
-    // the fighters are apart or the boss winds up a big move
-    // (charge / slam / barrage / summon / warp), a little closer in
-    // melee range — and every change glides through the exponential
-    // smoothing below, never a jump.
-    updateCameraFraming(dt) {
+    // Round 18 fixed framing (user: "全体が見えるくらいにして欲し
+    // い"): the zoom fits the FULL arena width (1760) to the screen
+    // width and the centre is the arena centre — the camera never
+    // pans or zooms with the fighters, so both arena edges, the hero
+    // and the boss are on screen at all times, in portrait and in
+    // landscape alike. The centre Y keeps the ground line at
+    // GROUND_SCREEN_FRAC of the screen height (arenaViewCenterY);
+    // in portrait the view reaches far below the world, so the dirt
+    // band is stretched to the view bottom (the backdrop already
+    // stretches full-bleed over any view — BackgroundHelper).
+    // Readability compensation: uiScale (readableScale) is applied
+    // here to the persistent readability objects; popups, the boss
+    // HP bar and the cut-in read it at draw time.
+    updateCameraFraming(_dt) {
       const cam = this.cameras.main;
       const w = this.scale.width;
       const h = this.scale.height;
-      const boss = this.bossAlive() && this.bossSprite ? this.bossSprite : null;
-      const distX = boss ? Math.abs(boss.x - this.player.x) : 0;
-      const bs = this.boss?.state;
-      const bigMove = bs === "chargeTele" || bs === "charge" || bs === "jumpSlam" || bs === "barrage" || bs === "summonCast" || bs === "warpOut" || bs === "warpIn";
-      const targetZoom = combatFramingZoom(w, h, distX, ARENA_WIDTH, bigMove);
-      const zoom = cam.zoom + (targetZoom - cam.zoom) * Math.min(1, dt * 2.5);
+      if (w <= 0 || h <= 0) return;
+      const zoom = arenaFramingZoom(w, ARENA_WIDTH);
       cam.setZoom(zoom);
       const viewW = w / zoom;
       const viewH = h / zoom;
-      const midX = boss ? (this.player.x + boss.x) / 2 : this.player.x;
-      const cx = clampViewCenter(midX, viewW, ARENA_WIDTH);
-      const cy = clampViewCenter(GROUND_Y - viewH * 0.28, viewH, WORLD_HEIGHT);
-      const k = Math.min(1, dt * 4);
-      this.camCenterSm.x += (cx - this.camCenterSm.x) * k;
-      this.camCenterSm.y += (cy - this.camCenterSm.y) * k;
-      cam.centerOn(this.camCenterSm.x, this.camCenterSm.y);
+      this.camCenter.x = ARENA_WIDTH / 2;
+      this.camCenter.y = arenaViewCenterY(GROUND_Y, viewH);
+      cam.centerOn(this.camCenter.x, this.camCenter.y);
+      this.uiScale = readableScale(zoom);
+      if (this.bossModeText) this.bossModeText.setScale(this.uiScale);
+      if (this.slamMarker) this.slamMarker.setStrokeStyle(3 * this.uiScale, 15680580, 0.85);
+      if (this.stanceGlow) this.stanceGlow.setStrokeStyle(4 * this.uiScale, 16436245, 0.75);
+      if (this.groundDirt) {
+        const viewBottom = this.camCenter.y + viewH / 2;
+        const need = Math.ceil(viewBottom - GROUND_Y + 8);
+        if (need > this.groundDirt.height) this.groundDirt.setSize(ARENA_WIDTH, need);
+      }
       this.backdrop.frame(
-        this.camCenterSm.x - viewW / 2,
-        this.camCenterSm.y - viewH / 2,
+        this.camCenter.x - viewW / 2,
+        this.camCenter.y - viewH / 2,
         viewW,
         viewH
       );
@@ -3153,7 +3171,7 @@
       label.setPosition(x, y);
       label.setText(text);
       label.setColor(color);
-      label.setFontSize(fontSize);
+      label.setFontSize(`${Math.round(parseInt(fontSize, 10) * this.uiScale)}px`);
       label.setAlpha(1);
       this.tweens.add({
         targets: label,
@@ -3373,12 +3391,14 @@
       if (!box || !portrait || !backdrop || !this.cutinCharText || !this.cutinMoveText) return;
       const wv = this.cameras.main.worldView;
       backdrop.setSize(wv.width * 1.3, wv.height * 1.3);
-      const portraitSize = Math.max(150, Math.min(300, wv.width * 0.44));
+      const k = this.uiScale;
+      const portraitSize = Math.max(150, Math.min(300 * k, wv.width * 0.44));
       portrait.setDisplaySize(portraitSize, portraitSize);
       portrait.setY(-portraitSize * 0.32);
-      this.cutinCharText.setY(portraitSize * 0.28 + 26);
-      this.cutinMoveText.setY(portraitSize * 0.28 + 82);
-      this.cutinMoveText.setFontSize(Math.max(34, Math.min(62, Math.round(wv.width * 0.085))));
+      this.cutinCharText.setFontSize(Math.round(19 * k));
+      this.cutinCharText.setY(portraitSize * 0.28 + 26 * k);
+      this.cutinMoveText.setY(portraitSize * 0.28 + 82 * k);
+      this.cutinMoveText.setFontSize(Math.max(Math.round(34 * k), Math.min(Math.round(62 * k), Math.round(wv.width * 0.085))));
       if (who === "hero") {
         portrait.setTexture(`hero_teen${this.ageSuffix()}`);
         portrait.clearTint();
@@ -4806,13 +4826,14 @@
       }
       this.hpBars.clear();
       if (this.bossAlive() && this.bossSprite && this.boss && this.boss.hp < this.boss.maxHp) {
-        const w = 130;
+        const w = 130 * this.uiScale;
+        const barH = 7 * this.uiScale;
         const x = this.bossSprite.x - w / 2;
-        const y = this.bossSprite.body.top - 14;
+        const y = this.bossSprite.body.top - 14 * this.uiScale;
         this.hpBars.fillStyle(1976635, 0.75);
-        this.hpBars.fillRect(x - 1, y - 1, w + 2, 9);
+        this.hpBars.fillRect(x - 1, y - 1, w + 2, barH + 2);
         this.hpBars.fillStyle(this.boss.hp / this.boss.maxHp > 0.35 ? 4906624 : 15680580, 1);
-        this.hpBars.fillRect(x, y, w * Math.max(0, this.boss.hp / this.boss.maxHp), 7);
+        this.hpBars.fillRect(x, y, w * Math.max(0, this.boss.hp / this.boss.maxHp), barH);
       }
       if (this.battleAbilities.includes("magnet")) {
         const pullRadius = 210;
@@ -4922,11 +4943,11 @@
             this.bossModeText.setColor(color);
           }
           const view = this.cameras.main.worldView;
-          const halfW = this.bossModeText.width / 2 + 10;
+          const halfW = this.bossModeText.displayWidth / 2 + 10;
           const lx = phaser_shim_default.Math.Clamp(sprite.x, view.x + halfW, view.x + view.width - halfW);
           const ly = Math.max(
             sprite.y - boss.centerOffY - 185,
-            view.y + this.bossModeText.height + 26
+            view.y + this.bossModeText.displayHeight + 26
           );
           this.bossModeText.setPosition(lx, ly);
           this.bossModeText.setVisible(label.length > 0);
@@ -4941,7 +4962,7 @@
           const startX = sprite.x + dir * 60;
           this.chargeTeleLine.setPosition(startX, y);
           const len = phaser_shim_default.Math.Clamp(Math.abs(this.player.x - sprite.x) + 260, 380, 1e3);
-          this.chargeTeleLine.setScale(dir * len / 380, 1);
+          this.chargeTeleLine.setScale(dir * len / 380, this.uiScale);
           this.chargeTeleLine.setAlpha(
             boss.state === "chargeTele" ? 0.55 + 0.35 * Math.sin(this.runtime.timeSec * 18) : 0.5
           );
